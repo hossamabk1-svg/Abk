@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "currency": "EGP",
+  "services": [
+    {
+      "id": "car",
+      "name": "سيارة",
+      "base": 15,
+      "km": 5
+    },
+    {
+      "id": "travel",
+      "name": "سفر",
+      "base": 50,
+      "km": 6
+    },
+    {
+      "id": "delivery",
+      "name": "توصيل",
+      "base": 10,
+      "km": 4
+    }
+  ],
+  "region": "مغاغة وقراها"
+}
