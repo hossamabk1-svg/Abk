@@ -12,7 +12,7 @@ const config=()=>JSON.parse(fs.readFileSync(path.join(__dirname,'config.json'),'
 const send=(r,s,d)=>{r.writeHead(s,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});r.end(JSON.stringify(d))};
 const body=async q=>{let b='';for await(const c of q){b+=c;if(b.length>8192)throw Error('large body')}return JSON.parse(b||'{}')};
 const server=http.createServer(async(q,r)=>{try{const u=new URL(q.url,'http://localhost');const p=u.pathname;
-if(q.method==='GET'&&p==='/'){r.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"});return r.end(fs.readFileSync(path.join(__dirname,'index.html')))}
+if(q.method==='GET'&&p==='/'){r.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline' https://unpkg.com; script-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com"});return r.end(fs.readFileSync(path.join(__dirname,'index.html')))}
 if(q.method==='GET'&&p==='/api/config')return send(r,200,config());
 if(q.method==='GET'&&p==='/api/trips')return send(r,200,[...trips.values()]);
 if(q.method==='POST'&&p==='/api/trips'){const b=await body(q),s=config().services.find(x=>x.id===b.service),km=Number(b.km);if(!s||!Number.isFinite(km)||km<=0||km>1500||typeof b.from!=='string'||typeof b.to!=='string'||!b.from.trim()||!b.to.trim()||b.from.length>200||b.to.length>200)return send(r,400,{error:'بيانات غير صالحة'});const t={id:crypto.randomUUID(),from:b.from,to:b.to,service:s.name,price:Math.round(s.base+s.km*km),status:'pending'};trips.set(t.id,t);return send(r,201,t)}
