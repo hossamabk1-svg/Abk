@@ -13,9 +13,11 @@ const send=(r,s,d)=>{r.writeHead(s,{'Content-Type':'application/json; charset=ut
 const body=async q=>{let b='';for await(const c of q){b+=c;if(b.length>8192)throw Error('large body')}return JSON.parse(b||'{}')};
 const server=http.createServer(async(q,r)=>{try{const u=new URL(q.url,'http://localhost');const p=u.pathname;
 if(q.method==='GET'&&p==='/'){r.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline' https://unpkg.com; script-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com"});return r.end(fs.readFileSync(path.join(__dirname,'index.html')))}
+if(process.env.ABK_PREVIEW==='1' && p.startsWith('/api/') && p!=='/api/config')return send(r,403,{error:'Preview only'});
+if(q.method==='GET'&&p==='/health')return send(r,200,{ok:true,preview:process.env.ABK_PREVIEW==='1'});
 if(q.method==='GET'&&p==='/api/config')return send(r,200,config());
 if(q.method==='GET'&&p==='/api/trips')return send(r,200,[...trips.values()]);
 if(q.method==='POST'&&p==='/api/trips'){const b=await body(q),s=config().services.find(x=>x.id===b.service),km=Number(b.km);if(!s||!Number.isFinite(km)||km<=0||km>1500||typeof b.from!=='string'||typeof b.to!=='string'||!b.from.trim()||!b.to.trim()||b.from.length>200||b.to.length>200)return send(r,400,{error:'بيانات غير صالحة'});const t={id:crypto.randomUUID(),from:b.from,to:b.to,service:s.name,price:Math.round(s.base+s.km*km),status:'pending'};trips.set(t.id,t);return send(r,201,t)}
 if(q.method==='POST'&&p==='/api/transition'){const b=await body(q),t=trips.get(b.id),next={pending:'accepted',accepted:'arrived',arrived:'active',active:'completed'};if(!t||next[t.status]!==b.status)return send(r,409,{error:'انتقال غير مسموح'});t.status=b.status;trips.set(t.id,t);return send(r,200,t)}
 return send(r,404,{error:'Not found'})}catch(e){return send(r,400,{error:'Invalid request'})}});
-if(require.main===module)server.listen(Number(process.env.PORT)||3000,'127.0.0.1');module.exports=server;
+if(require.main===module)server.listen(Number(process.env.PORT)||3000,process.env.ABK_PREVIEW==='1'?'0.0.0.0':'127.0.0.1');module.exports=server;
