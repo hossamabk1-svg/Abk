@@ -10,24 +10,7 @@ for(const filename of ['leaflet.js','leaflet.css'])copy(filename,'node_modules',
 for(const filename of ['sql-wasm.js','sql-wasm.wasm'])copy(filename,'node_modules','sql.js','dist',filename);
 copy('leaflet-license.txt','node_modules','leaflet','LICENSE');
 copy('sql-js-license.txt','node_modules','sql.js','LICENSE');
+copy('osm-notice.txt','map','NOTICE.md');
+put('city-map.js','const CITY_MAP='+read('map','maghagha.json')+';');
 put('demo-core.js',"const DEMO_CONFIG="+read('..','config.json')+';\n'+read('web','offline-demo.js').replace('PILOT_LOGIC',()=>read('..','pilot.js')));
-let html=read('..','pilot.html');
-function sub(a,b){if(!(a instanceof RegExp?a.test(html):html.includes(a)))throw Error('Pilot UI changed: '+String(a));html=html.replace(a,b);}
-sub(/<link rel="stylesheet" href="https:[^>]+>/,'<link rel="stylesheet" href="/leaflet.css">');
-sub(/<script src="https:[^>]+><\/script>/,'<script src="/leaflet.js"></script><script src="/sql-wasm.js"></script><script src="/demo-core.js"></script>');
-sub('</style>',`#map,#tracking{background-color:#e7f1e8;background-image:linear-gradient(#718d7633 1px,transparent 1px),linear-gradient(90deg,#718d7633 1px,transparent 1px);background-size:26px 26px}.demoHelp{border-inline-start:4px solid #498463;padding-inline-start:9px}.leaflet-control-attribution{display:none}</style>`);
-sub('اختبار خاص · ممنوع الحجز الحقيقي','عرض تجريبي · بدون إنترنت');
-sub('رحلة اختبار للعميل والسائق والإدارة. استخدم بيانات اختبار بس.','جرّب رحلة على نفس الجهاز بالتبديل بين حساب العميل والسائق والإدارة. مفيش حجز حقيقي ولا دفع.');
-sub(/<section id="sign"[\s\S]*?<\/section>/,`<section id="sign" class="card"><h2>اختار دورك</h2><div class="buttons"><button id="demoRider" type="button">دخول كعميل</button><button id="demoDriver" type="button">دخول كسائق</button><button id="demoAdmin" type="button">دخول كإدارة</button></div><p class="demoHelp">للرحلة: احجز كعميل، بدّل للسائق ووافق، ثم استخدم رمز الركوب الظاهر عند العميل.</p><button type="button" class="secondary" id="resetDemo">امسح بيانات التجربة</button></section>`);
-sub('id="out">خروج','id="out">بدّل الحساب');
-sub('موقعي كنقطة ركوب','نقطة ركوب تجريبية');
-sub('<p id="mapStatus"','<small>خريطة تدريبية بدون شوارع حقيقية. اضغط نقطتين أو استخدم نقطة ركوب تجريبية.</small><p id="mapStatus"');
-sub("const state={token:'',","const state={demoRole:'',");
-sub(/async function request\(path,data\) \{[\s\S]*?\n\}/,"async function request(path,data){return window.abkOfflineRequest(path,state.demoRole,data);}");
-sub(/function layer\(m\) \{[^\n]+/, "function layer(m) {/* offline practice grid */}");
-sub(/el\('login'\)\.onsubmit=[^\n]+/, "for(const role of ['rider','driver','admin']){const b=el('demo'+role[0].toUpperCase()+role.slice(1)); b.onclick=()=>run(async()=>{state.demoRole=role;state.me=await request('/me');home();await refresh();},b);} el('resetDemo').onclick=window.abkResetDemo;");
-sub(/el\('locate'\)\.onclick=[\s\S]+?\},el\('locate'\)\);/,"el('locate').onclick=()=>pick('from',{lat:28.642,lng:30.852});");
-sub(/function track\(t,b\) \{[\s\S]+?\n\}/,"function track(t,b){return request('/rides/'+t.id+'/location',{lat:t.from.lat+0.001,lng:t.from.lng+0.001}).then(refresh);}");
-sub("state.gps==null?'شارك موقع السائق':'أوقف مشاركة الموقع'","'جرّب تحديث موقع السائق'");
-sub("state.key=crypto.randomUUID()","state.key=window.abkDemoUuid()");
-put('index.html',html);
+for(const filename of ['index.html','ride.css','ride.js'])copy(filename,'web',filename);
