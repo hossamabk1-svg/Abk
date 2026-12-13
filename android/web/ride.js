@@ -401,7 +401,8 @@ function renderProfile(){
   make('p','muted','بدّل الدور عشان تجرب نفس الرحلة على الجهاز ده.'));
  if(connected){
   sheet.append(button('تسجيل الخروج','light',async()=>{if(state.role==='rider')try{await request('/auth/logout',{});}catch{} state.token='';state.profile=null;state.rides=[];sessionStorage.removeItem('abk.pilot.session');clearInterval(poll);open('login');}),
-    make('p','muted','الحساب ده مخصص لـ '+roleName[state.role]+'. الواجهة والخريطة بتتحدّث من داخل التطبيق.'));
+    make('p','muted','الحساب ده مخصص لـ '+roleName[state.role]+'.'),
+    box('line',make('strong','','تحديثات مشوار'),make('p','muted','إصدار الواجهة: '+(document.documentElement.dataset.release||'الأساسي')+' · التحديثات بتنزل تلقائيًا مع الإنترنت.')));
   return;
  }
  const list=box('roleList');

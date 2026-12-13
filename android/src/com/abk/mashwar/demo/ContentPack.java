@@ -21,7 +21,7 @@ import javax.net.ssl.HttpsURLConnection;
 import java.net.URL;
 
 final class ContentPack {
-    static final long BASE_VERSION = 402;
+    static final long BASE_VERSION = 403;
     static final int MAX_PACK = 2_000_000;
     static final String CHANNEL = "https://raw.githubusercontent.com/hossamabk1-svg/Abk/abk-mobile-updates/updates/mashwar-v1.bin";
     private static final int MAGIC = 0x41424b31, SIGNATURE_BYTES = 384, MAX_UNPACK = 5_000_000;

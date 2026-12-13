@@ -4,9 +4,12 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.ActivityNotFoundException;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.net.Uri;
 import android.util.AtomicFile;
-import android.widget.Toast;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.view.View;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -52,43 +55,65 @@ public final class MainActivity extends Activity {
             && url.getPath().startsWith("/api/pilot/") &&
             ("GET".equals(method)||"POST".equals(method)||"OPTIONS".equals(method));
     }
-    private final static Object UPDATE_LOCK=new Object();
-    private void checkContent(AtomicFile cache, String key, long onScreenVersion){
-        if(key==null)return;
-        Thread worker=new Thread(()->{
+    private static final Object UPDATE_LOCK=new Object();
+    private static final long CHECK_INTERVAL_MS=120_000L;
+    private volatile ContentPack activePack;
+    private ContentPack offeredPack;
+    private AtomicFile contentCache;
+    private String contentKey;
+    private long lastCheck=-CHECK_INTERVAL_MS;
+    private boolean checking;
+    private Button applyUpdate;
+    private WebView contentView;
+
+    private long activeVersion(){
+        ContentPack pack=activePack;
+        return pack==null?ContentPack.BASE_VERSION:pack.version;
+    }
+    private ContentPack readCached() {
+        synchronized(UPDATE_LOCK){
+            try(InputStream in=contentCache.openRead()){
+                return ContentPack.verify(ContentPack.readBounded(in,ContentPack.MAX_PACK),contentKey,ContentPack.BASE_VERSION);
+            }catch(Exception ignored){return null;}
+        }
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        if(contentKey==null||checking)return;
+        long now=SystemClock.elapsedRealtime();
+        if(now-lastCheck<CHECK_INTERVAL_MS)return;
+        checking=true;lastCheck=now;
+        new Thread(()->{
+            ContentPack ready=readCached();
             try{
                 synchronized(UPDATE_LOCK){
-                    long current=onScreenVersion;
-                    try(InputStream in=cache.openRead()){
-                        current=Math.max(current,ContentPack.verify(ContentPack.readBounded(in,ContentPack.MAX_PACK),key,ContentPack.BASE_VERSION).version);
-                    }catch(Exception ignored){}
+                    long floor=Math.max(activeVersion(),ready==null?ContentPack.BASE_VERSION:ready.version);
                     byte[] bytes=ContentPack.download();
-                    ContentPack.verify(bytes,key,current);
-                    FileOutputStream file=cache.startWrite();
-                    try{file.write(bytes);cache.finishWrite(file);}
-                    catch(IOException err){cache.failWrite(file);throw err;}
+                    ContentPack candidate=ContentPack.verify(bytes,contentKey,floor);
+                    FileOutputStream file=contentCache.startWrite();
+                    try{file.write(bytes);contentCache.finishWrite(file);}
+                    catch(IOException err){contentCache.failWrite(file);throw err;}
+                    ready=candidate;
                 }
-                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())Toast.makeText(this,"تحديث مشوار اتحمّل. هيشتغل لما تفتح التطبيق من جديد.",Toast.LENGTH_LONG).show();});
-            }catch(Exception ignored){ /* No connectivity or verified new content: keep the last working pack. */ }
-        },"abk-content-check");
-        worker.start();
+            }catch(Exception ignored){ /* Keep the previous verified update offline or after any failed download. */ }
+            final ContentPack downloaded=ready;
+            runOnUiThread(()->{
+                checking=false;
+                if(!isFinishing()&&!isDestroyed()&&downloaded!=null&&downloaded.version>activeVersion()){
+                    offeredPack=downloaded;
+                    applyUpdate.setVisibility(View.VISIBLE);
+                }
+            });
+        },"abk-content-check").start();
     }
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        AtomicFile cache=new AtomicFile(new File(getFilesDir(),"abk-content.pack"));
-        String key=null;
-        try(InputStream in=getAssets().open("ota.pub")){key=new String(ContentPack.readBounded(in,2048),StandardCharsets.US_ASCII).trim();}
-        catch(IOException ignored){}
-        ContentPack cached=null;
-        if(key!=null)try{
-            synchronized(UPDATE_LOCK){
-                try(InputStream in=cache.openRead()){
-                    cached=ContentPack.verify(ContentPack.readBounded(in,ContentPack.MAX_PACK),key,ContentPack.BASE_VERSION);
-                }
-            }
-        }catch(Exception ignored){}
-        final ContentPack sessionPack=cached;
+        contentCache=new AtomicFile(new File(getFilesDir(),"abk-content.pack"));
+        try(InputStream in=getAssets().open("ota.pub")){
+            contentKey=new String(ContentPack.readBounded(in,2048),StandardCharsets.US_ASCII).trim();
+        }catch(IOException ignored){}
+        if(contentKey!=null)activePack=readCached();
         String[] settings=null;
         try(InputStream in=getAssets().open("connected.txt")){
             String[] values=new String(ContentPack.readBounded(in,256),StandardCharsets.US_ASCII).trim().split("\n");
@@ -97,6 +122,7 @@ public final class MainActivity extends Activity {
         final String role=settings==null?null:settings[0], apiHost=settings==null?null:settings[1];
         final String policy=apiHost==null?POLICY:POLICY.replace("connect-src 'self'","connect-src 'self' https://"+apiHost);
         WebView view = new WebView(this);
+        contentView=view;
         WebSettings options = view.getSettings();
         options.setJavaScriptEnabled(true);
         options.setDomStorageEnabled(true);
@@ -141,7 +167,8 @@ public final class MainActivity extends Activity {
                         String config="window.ABK_APP={role:'"+role+"',origin:'https://"+apiHost+"'};";
                         return new WebResourceResponse(mime,"UTF-8",200,"OK",headers,new ByteArrayInputStream(config.getBytes(StandardCharsets.UTF_8)));
                     }
-                    byte[] downloaded=sessionPack==null?null:sessionPack.assets.get(path.substring(1));
+                    ContentPack pack=activePack;
+                    byte[] downloaded=pack==null?null:pack.assets.get(path.substring(1));
                     InputStream input=downloaded==null?getAssets().open("web"+path):new ByteArrayInputStream(downloaded);
                     if(role!=null&&"/index.html".equals(path)){
                         String html;
@@ -155,8 +182,28 @@ public final class MainActivity extends Activity {
                 }
             }
         });
-        setContentView(view);
+        LinearLayout layout=new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        applyUpdate=new Button(this);
+        applyUpdate.setText("تحديث مشوار جاهز · تطبيق الآن");
+        applyUpdate.setVisibility(View.GONE);
+        applyUpdate.setOnClickListener(button->{
+            if(offeredPack==null||offeredPack.version<=activeVersion())return;
+            new android.app.AlertDialog.Builder(this)
+                .setMessage("التحديث هيعيد فتح الشاشة. لو بتسجّل بيانات أو بترفع صور، كمّل الأول.")
+                .setNegativeButton("بعد كده",null)
+                .setPositiveButton("طبّق التحديث",(dialog,which)->{
+                    if(offeredPack==null||offeredPack.version<=activeVersion())return;
+                    contentView.stopLoading();
+                    activePack=offeredPack;
+                    offeredPack=null;
+                    applyUpdate.setVisibility(View.GONE);
+                    contentView.reload();
+                }).show();
+        });
+        layout.addView(applyUpdate,new LinearLayout.LayoutParams(-1,-2));
+        layout.addView(view,new LinearLayout.LayoutParams(-1,0,1));
+        setContentView(layout);
         view.loadUrl(HOME);
-        checkContent(cache,key,sessionPack==null?ContentPack.BASE_VERSION:sessionPack.version);
     }
 }
