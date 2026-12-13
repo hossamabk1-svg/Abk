@@ -48,3 +48,15 @@ svg{vertical-align:middle}h1,h2,p{margin:0}h1{font-size:clamp(22px,6vw,29px);fon
 .reviewImage{max-width:100%;max-height:310px;object-fit:contain;border-radius:10px;margin:8px auto}.tripCard>.light{margin-top:5px}
 
 .confirmOverlay{position:absolute;inset:0;z-index:8;display:grid;place-items:center;background:#10181280;padding:20px}.confirmPanel{background:white;max-width:400px;width:100%;padding:18px;border-radius:18px;box-shadow:0 12px 40px #0004}.confirmPanel h2{margin-bottom:14px}
+
+/* Ride experience 405: compact, role-specific controls above the shared map. */
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:10px 0}
+.metric{display:grid;gap:4px;align-content:center;min-height:60px;border-radius:12px;padding:7px;background:#f0f3ed;text-align:center}
+.metric strong{font-size:clamp(12px,3.7vw,18px);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.metric span{font-size:10px;color:#4d5c50}
+.deskActions{display:grid;gap:6px;margin:7px 0}.deskFilters{display:flex;gap:5px;overflow-x:auto;margin:9px 0;padding:2px 1px}
+.deskFilters button{min-height:42px;flex:none;white-space:nowrap;font-size:11px}
+.routeSummary{display:grid;gap:6px;margin:9px 0;padding:8px 9px;border-radius:12px;background:#f5f7f3}
+.routeStop{display:flex;align-items:center;gap:8px}.routeStop .iconbox{min-width:28px;height:28px;border-radius:8px}.routeStop .iconbox svg{width:16px}
+.routeStop small,.routeStop strong{display:block}.routeStop strong{font-size:13px;overflow-wrap:anywhere}
+.recentPlaces{display:grid;gap:3px;margin:7px 0}.recentPlaces h2{font-size:13px;margin-bottom:4px}.recentPlace{min-height:40px}.rebook{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:8px}
+.vehicle:disabled{opacity:.58}.vehicle:disabled .price{font-size:11px}

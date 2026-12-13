@@ -22,6 +22,7 @@ function box(cls,...kids){const n=make('div',cls);n.append(...kids);return n;}
 function button(label,cls,handler,iconName){const b=make('button',cls);b.type='button';if(iconName)b.append(icon(iconName));if(label)b.append(document.createTextNode(label));b.onclick=async()=>{if(b.disabled)return;try{await handler();}catch(e){toast(e.message||'حصل خطأ، جرّب تاني.');}};return b;}
 function iconBox(name){return box('iconbox',icon(name));}
 const statuses={requested:'بندور على سائق',accepted:'السائق في الطريق ليك',arrived:'السائق وصل',active:'في الطريق للوجهة',completed:'المشوار خلص',cancelled:'المشوار اتلغى'};
+const isCurrent=t=>['requested','accepted','arrived','active'].includes(t.status);
 const order=['requested','accepted','arrived','active','completed'];
 const roleName={rider:'العميل',driver:'السائق',admin:'الإدارة'};
 const vehicles=[
@@ -34,7 +35,7 @@ const center=[28.6465,30.8432];
 const mappedPlaces=[...CITY_MAP.places,...VILLAGES.filter(v=>Number.isFinite(v[2]))];
 const seed={lat:28.646183,lng:30.840812,label:'وسط مغاغة'};
 const connected=window.ABK_APP||null;
-const state={screen:connected?'login':'home',role:connected?.role||'rider',token:'',loginMode:'password',driverRequests:[],profile:null,from:{...seed},to:null,pick:'to',pending:null,pickLabel:'',query:'',villageOnly:false,searchFor:'to',quotes:{},service:'car',key:null,rides:[],activeId:null,busy:false};
+const state={screen:connected?'login':'home',role:connected?.role||'rider',token:'',loginMode:'password',driverRequests:[],profile:null,from:{...seed},to:null,pick:'to',pending:null,pickLabel:'',query:'',villageOnly:false,searchFor:'to',deskFilter:'all',reviewFilter:'all',quotes:{},service:'car',key:null,rides:[],activeId:null,busy:false};
 const money=n=>new Intl.NumberFormat('ar-EG').format(n)+' ج.م.';
 async function request(p,d){
  if(!connected)return abkOfflineRequest(p,state.role,d);
@@ -123,12 +124,31 @@ function chooseMap(kind,label=''){
 function renderHome(){
  if(state.role!=='rider')return renderDesk();
  const h=heading('رايح فين؟','مغاغة · المنيا');h.append(make('span','tag','وضع التجربة'));
- const existing=state.rides.find(t=>order.slice(0,4).includes(t.status));
+ const existing=state.rides.find(isCurrent);
  const find=button('إلى أين؟','searchButton',()=>search('to'),'search');
  const nearby=button('محطة قطار مغاغة','place',()=>choose('to',asPoint(CITY_MAP.places.find(p=>p[0]==='محطة قطار مغاغة'))),'pin');
  const go=existing?button(statuses[existing.status]+' · تفاصيل المشوار','big accent',()=>{state.activeId=existing.id;open('track');}):nearby;
  const villages=button('قرى مغاغة','light',()=>search('to',true),'map');
- sheet.append(h,box('stack',find,existing?go:box('row quick',go,villages)),make('p','footerNote','مواعيد وأسعار المحاكاة فقط'));
+ sheet.append(h,box('stack',existing?go:find,existing?find:box('row quick',go,villages)));
+ const recent=recentPlaces();
+ if(!existing&&recent.length){
+  const quick=box('recentPlaces',make('h2','','وجهاتك الأخيرة'));
+  for(const p of recent)quick.append(button(p.label,'place recentPlace',()=>choose('to',{...p}),'pin'));
+  sheet.append(quick);
+ }
+ sheet.append(make('p','footerNote','مواعيد وأسعار المحاكاة فقط'));
+}
+function recentPlaces(){
+ const out=[],seen=new Set();
+ for(const t of state.rides){
+  const p=t.to;
+  if(t.status!=='completed'||!p?.label||!Number.isFinite(p.lat)||!Number.isFinite(p.lng))continue;
+  const key=p.lat.toFixed(5)+','+p.lng.toFixed(5);
+  if(seen.has(key))continue;
+  seen.add(key);out.push(p);
+  if(out.length===3)break;
+ }
+ return out;
 }
 function asPoint(p){return {lat:p[2],lng:p[3],label:p[0]};}
 const norm=s=>s.normalize('NFKC').replace(/[\u064B-\u065F\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').trim().toLowerCase();
@@ -173,12 +193,19 @@ function renderPick(){
  const b=button(state.pick==='from'?'تأكيد مكان الركوب':'تأكيد الوجهة','big',()=>choose(state.pick,state.pending));
  b.disabled=!state.pending;sheet.append(h,box('stack',make('p','muted',state.pending?.label||'اضغط على نقطة داخل مغاغة'),b));
 }
+let quoteEpoch=0;
 async function getOptions(){
+ const epoch=++quoteEpoch, from=state.from, to=state.to;
  state.busy=true; open('options');
  try {
-  const result=await Promise.all(vehicles.map(async ([id])=>[id,await request('/quotes',{from:state.from,to:state.to,service:id})]));
-  state.quotes=Object.fromEntries(result);state.key=abkDemoUuid();
- }catch(e){toast(e.message);state.quotes={};}finally{state.busy=false;render();}
+  const result=await Promise.allSettled(vehicles.map(async ([id])=>[id,await request('/quotes',{from,to,service:id})]));
+  if(epoch!==quoteEpoch||state.from!==from||state.to!==to)return;
+  state.quotes=Object.fromEntries(result.filter(r=>r.status==='fulfilled').map(r=>r.value));
+  const first=Object.keys(state.quotes)[0];
+  if(!first){toast('السعر مش متاح دلوقتي. جرّب تحسبه تاني.');return;}
+  if(!state.quotes[state.service])state.service=first;
+  state.key=abkDemoUuid();
+ }finally{if(epoch===quoteEpoch){state.busy=false;if(state.screen==='options')render();}}
 }
 async function book(){
  if(state.busy||!state.quotes[state.service]||!state.key)return;
@@ -195,11 +222,12 @@ function renderOptions(){
   const b=button('','vehicle',()=>{state.service=id;render();});
   b.setAttribute('aria-pressed',String(id===state.service));
   const one=state.quotes[id];
-  b.append(iconBox(key),box('grow',make('strong','',title),make('p','muted',note)),make('span','price',one?money(one.price):'·'));list.append(b);
+  b.disabled=state.busy||!one;
+  b.append(iconBox(key),box('grow',make('strong','',title),make('p','muted',note+(one?' · '+one.minutes+' د تقديريًا':''))),make('span','price',one?money(one.price):(state.busy?'…':'غير متاح')));list.append(b);
  }
  const price=button(state.busy?'ثواني…':q?'تأكيد الطلب · '+money(q.price):'احسب السعر تاني','big',q?book:getOptions);price.disabled=state.busy;
  const pay=box('row payment',iconBox('cash'),box('grow',make('strong','','نقدي'),make('p','muted',q?q.minutes+' د · '+q.km+' كم · تقدير تجريبي':'الحجز والدفع في وضع المحاكاة')));
- sheet.append(h,make('p','muted',state.from.label+' ← '+state.to.label),list,pay,box('checkoutBar',price));
+ sheet.append(h,routeSummary(state),list,pay,box('checkoutBar',price));
 }
 async function refresh(){state.rides=await request('/rides');}
 async function act(t,action,pin){
@@ -212,11 +240,17 @@ function progress(t){
  for(let n=0;n<order.length;n++)bar.append(make('i',n<i?'done':n===i?'now':''));
  return bar;
 }
+function routeSummary(t){
+ return box('routeSummary',
+  box('routeStop',iconBox('dot'),box('grow',make('small','muted','الركوب'),make('strong','',t.from.label||'منطقة الركوب'))),
+  box('routeStop',iconBox('square'),box('grow',make('small','muted','الوجهة'),make('strong','',t.to.label||'منطقة الوجهة'))));
+}
 function details(t){
  const card=box('tripCard',box('row apart',make('strong','',statuses[t.status]),make('strong','price',money(t.price))),
-  make('p','muted',(t.from.label||'مكان الركوب')+' ← '+(t.to.label||'الوجهة')),progress(t));
+  routeSummary(t),progress(t));
+ if(Number.isFinite(t.km)&&Number.isFinite(t.minutes))card.append(make('p','muted',t.km+' كم · '+t.minutes+' د تقديريًا'));
  if(t.driverName&&state.role!=='driver')card.append(box('line',iconBox('car'),box('',make('strong','',t.driverName),make('p','muted','حساب سائق تجريبي'))));
- if(t.pin){const pin=make('strong','pin',t.pin);pin.id='booking-pin';card.append(box('line',make('span','','رمز بدء المشوار'),pin));}
+ if(t.pin){const pin=make('strong','pin',t.pin);pin.id='booking-pin';card.append(box('line',box('grow',make('strong','','رمز بدء المشوار'),make('p','muted','ادي الرمز للسائق وقت الركوب بس.')),pin));}
  if(t.location)card.append(make('p','muted','موقع السائق التجريبي متحدّث'));
  if(t.receipt)card.append(box('line',iconBox('cash'),box('',make('strong','','إيصال الرحلة · '+money(t.receipt.paidInCash)),make('p','muted','دفع نقدي تجريبي · '+t.receipt.number.slice(0,8)))));
  const controls=box('controls');
@@ -246,10 +280,11 @@ function details(t){
 }
 function renderTrack(){
  const t=state.rides.find(x=>x.id===state.activeId);if(!t){open('home');return;}
- sheet.append(heading(statuses[t.status],'مشوارك الحالي',()=>open('home')),details(t));
+ sheet.append(heading(statuses[t.status],isCurrent(t)?'تفاصيل المشوار الجاري':'تفاصيل المشوار',()=>open('home')),details(t));
+ if(state.role==='rider'&&t.status==='completed')sheet.append(button('اطلب نفس الوجهة تاني','light rebook',()=>choose('to',{...t.to}),'pin'));
 }
 function renderHistory(){
- sheet.append(heading('مشاويري','سجل الرحلات'),make('p','muted','الرحلات دي محفوظة على الجهاز'));
+ sheet.append(heading('مشاويري','سجل الرحلات'),make('p','muted',connected?'سجل حسابك على خادم التجربة':'سجل الرحلات على الجهاز'));
  if(!state.rides.length)sheet.append(make('p','empty','لسه مفيش مشاوير.'));
  for(const t of state.rides.slice(0,20)){
   const b=button('','place',()=>{state.activeId=t.id;open('track');});
@@ -257,17 +292,41 @@ function renderHistory(){
   sheet.append(b);
  }
 }
+const deskRank={active:0,arrived:1,accepted:2,requested:3,completed:4,cancelled:5};
+function filterRow(label,items,current,select){
+ const group=box('deskFilters');group.setAttribute('role','group');group.setAttribute('aria-label',label);
+ for(const [value,title,count] of items){
+  const b=button(title+(count==null?'':' · '+count),'filter',()=>select(value));
+  b.setAttribute('aria-pressed',String(value===current));group.append(b);
+ }
+ return group;
+}
+function metric(label,value){return box('metric',make('strong','',value),make('span','',label));}
 function renderDesk(){
  const isDriver=state.role==='driver';
- sheet.append(heading(isDriver?'طلبات المشاوير':'لوحة الإدارة',isDriver?'حساب سائق تجريبي':'حساب إدارة تجريبي'),
-  button('تحديث المشاوير','light',async()=>{await refresh();render();}));
- if(connected&&!isDriver)sheet.append(button('طلبات السائقين','big accent',openDriverReview));
- if(!state.rides.length)sheet.append(make('p','empty','مفيش مشاوير دلوقتي.'));
- for(const t of state.rides.slice(0,15))sheet.append(details(t));
+ const rides=[...state.rides].sort((a,b)=>(deskRank[a.status]??9)-(deskRank[b.status]??9));
+ const own=rides.filter(t=>t.driverId===state.profile?.id);
+ const scope=isDriver?own:rides;
+ const count=(list,p)=>list.filter(p).length;
+ const waiting=t=>t.status==='requested', complete=t=>t.status==='completed';
+ const moving=t=>isCurrent(t)&&!waiting(t);
+ const cash=scope.filter(complete).reduce((sum,t)=>sum+(Number.isFinite(t.receipt?.paidInCash)?t.receipt.paidInCash:0),0);
+ sheet.append(heading(isDriver?'طلبات المشاوير':'لوحة الإدارة',isDriver?'مساحة السائق · نسخة تجريبية':'متابعة التشغيل · نسخة تجريبية'),
+  box('metrics',metric('طلبات جديدة',count(rides,waiting)),metric('على الطريق',count(scope,moving)),metric('نقدي تجريبي',money(cash))));
+ const actions=box('deskActions',button('تحديث المشاوير','light',async()=>{await refresh();render();}));
+ if(connected&&!isDriver)actions.prepend(button('طلبات السائقين','big accent',openDriverReview));
+ sheet.append(actions);
+ const tabs=[['all','الكل',rides.length],['new','طلبات',count(rides,waiting)],['moving','جارية',count(scope,moving)],['done','مكتملة',count(scope,complete)]];
+ if(!isDriver)tabs.push(['cancelled','ملغاة',count(rides,t=>t.status==='cancelled')]);
+ sheet.append(filterRow('تصفية المشاوير',tabs,state.deskFilter,k=>{state.deskFilter=k;render();}));
+ const filters={all:()=>true,new:waiting,moving,done:complete,cancelled:t=>t.status==='cancelled'};
+ const visible=rides.filter(filters[state.deskFilter]||filters.all);
+ if(!visible.length)sheet.append(make('p','empty',state.deskFilter==='all'?'مفيش مشاوير دلوقتي.':'مفيش مشاوير بالحالة دي.'));
+ for(const t of visible.slice(0,25))sheet.append(details(t));
 }
 async function switchRole(role){
  const who=await abkOfflineRequest('/me',role);
- state.role=role;state.profile=who;state.screen='home';state.quotes={};state.activeId=null;
+ state.role=role;state.deskFilter='all';state.profile=who;state.screen='home';state.quotes={};state.activeId=null;
  await refresh();render();
 }
 let poll;
@@ -370,9 +429,13 @@ async function openDriverReview(){
 }
 function renderDriverReview(){
  sheet.append(heading('طلبات السائقين','لوحة الإدارة · مستندات تجريبية',()=>open('home')));
- if(!state.driverRequests.length)sheet.append(make('p','empty','مفيش طلبات تسجيل سائقين.'));
+ const requests=state.driverRequests;
+ const tabs=[['all','الكل',requests.length],['pending','للمراجعة',requests.filter(t=>t.status==='pending').length],['approved','مقبولة',requests.filter(t=>t.status==='approved').length],['rejected','مرفوضة',requests.filter(t=>t.status==='rejected').length]];
+ sheet.append(filterRow('حالة طلبات السائقين',tabs,state.reviewFilter,k=>{state.reviewFilter=k;render();}));
+ const visible=requests.filter(t=>state.reviewFilter==='all'||t.status===state.reviewFilter);
+ if(!visible.length)sheet.append(make('p','empty','مفيش طلبات تسجيل سائقين.'));
  const status={pending:'تحت المراجعة',approved:'تم القبول',rejected:'تم الرفض',expired:'انتهت المهلة'};
- for(const item of state.driverRequests){
+ for(const item of visible){
   const card=box('tripCard',box('row apart',make('strong','',item.name),make('small','tag',status[item.status]||'غير معروف')),make('p','muted','اسم المستخدم: '+item.username));
   if(item.status==='pending'){
    const preview=box('stack'),reviewed=new Set();
@@ -419,7 +482,7 @@ function render(){
  if(connected&&screen==='login')return drawMap();
  for(const [view,label,key] of [['home','الرئيسية','home'],['history','مشاويري','activity'],['profile','حسابي','user']]){
   const b=button('','',()=>open(view));b.append(box('ico',icon(key)),make('span','',label));
-  if(view===screen||view==='home'&&['search','pick','options','track'].includes(screen))b.setAttribute('aria-current','page');
+  if(view===screen||view==='home'&&['search','pick','options','track','driverReview'].includes(screen))b.setAttribute('aria-current','page');
   nav.append(b);
  }
  $('profile').textContent=state.role==='driver'?'س':state.role==='admin'?'إ':'ح';
