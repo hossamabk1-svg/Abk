@@ -60,3 +60,36 @@ svg{vertical-align:middle}h1,h2,p{margin:0}h1{font-size:clamp(22px,6vw,29px);fon
 .routeStop small,.routeStop strong{display:block}.routeStop strong{font-size:13px;overflow-wrap:anywhere}
 .recentPlaces{display:grid;gap:3px;margin:7px 0}.recentPlaces h2{font-size:13px;margin-bottom:4px}.recentPlace{min-height:40px}.rebook{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:8px}
 .vehicle:disabled{opacity:.58}.vehicle:disabled .price{font-size:11px}
+
+/* Rider map-first booking, separate from dispatch and administration. */
+#routeHud{position:absolute;z-index:2;inset:15px 15px auto;display:flex;align-items:flex-start;gap:9px;pointer-events:none}
+.destinationChip{display:flex;align-items:center;gap:8px;min-width:0;margin-inline:auto;background:#172028f2;color:#f4f7fc;border:1px solid #40505e;border-radius:17px;padding:7px 10px;box-shadow:0 5px 18px #09131a66}
+.destinationChip strong,.destinationChip small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.destinationChip .grow{min-width:0}
+.destinationChip small{color:#b9c6d4;font-size:10px}.destinationChip strong{font-size:14px}.destinationChip .iconbox,.mapBack{background:#263644;color:#e9f2ff}
+.mapBack{pointer-events:auto;border-radius:50%;width:44px;height:44px;display:grid;place-items:center;flex:none;border:1px solid #41515f}
+#shell[data-role="rider"]:is([data-view="options"],[data-view="track"]){background:#252f38;--ink:#f1f4f9;--soft:#293741;--border:#394753;--muted:#bbc7d3;--lime:#d8fc67}
+#shell[data-role="rider"]:is([data-view="options"],[data-view="track"]) :is(#map,.leaflet-container){background:#252f38}
+#shell[data-role="rider"]:is([data-view="options"],[data-view="track"]) :is(header,#mapLabel){display:none}
+#shell[data-role="rider"]:is([data-view="options"],[data-view="track"]) #mapCredit{top:78px;background:#202b35eb;color:#d7e1eb;z-index:1}
+#shell[data-role="rider"]:is([data-view="options"],[data-view="track"]) .villageLabel{color:#c5d9ed;text-shadow:0 1px 3px #17212c,0 0 4px #151e28}
+#shell[data-role="rider"]:is([data-view="options"],[data-view="track"]) :is(#sheet,#nav,#nav button){background:#182129;color:var(--ink);border-color:var(--border)}
+#shell[data-role="rider"]:is([data-view="options"],[data-view="track"]) .iconbox{background:#293741;color:#dce8f4}
+#shell[data-role="rider"]:is([data-view="options"],[data-view="track"]) :is(.kicker,.muted){color:var(--muted)}
+#shell[data-role="rider"]:is([data-view="options"],[data-view="track"]) .big,#shell[data-role="rider"]:is([data-view="options"],[data-view="track"]) #nav button[aria-current] .ico{background:var(--lime);color:#162113}
+#shell[data-role="rider"]:is([data-view="options"],[data-view="track"]) .routeSummary{background:#202c35}
+#shell[data-role="rider"]:is([data-view="options"],[data-view="track"]) .pin{color:#182113}
+#shell[data-role="rider"]:is([data-view="options"],[data-view="track"]) .confirmPanel{background:#27343e;color:#fff}
+#shell[data-role="rider"][data-view="options"] #sheet{max-height:58%;padding:7px 13px 9px}
+#shell[data-role="rider"] .checkoutHeading .tag{border:1px solid #4a5a65;background:#26343e;color:#cfdae6}
+#shell[data-role="rider"] .chosenRide{display:flex;align-items:center;gap:8px;border:1px solid #b1c6a3;background:#26333b;min-height:78px;padding:8px;border-radius:15px}
+.chosenVehicle{display:grid;place-items:center;min-width:44px;color:#d8fc67}.chosenTitle{display:block;font-size:15px;color:#f8fbff}
+.chosenFare{white-space:nowrap;font-size:clamp(14px,4.6vw,21px);color:#f8fbff;font-variant-numeric:tabular-nums}.estimate{color:#d8fc67;font-size:11px}
+.vehicleRail{display:flex;align-items:stretch;gap:6px;overflow:auto;padding:4px 2px;margin:5px 0;scroll-snap-type:x proximity}
+.vehicleChip{flex:1 0 105px;display:flex;gap:5px;align-items:center;text-align:start;min-height:51px;padding:6px;border-radius:11px;background:#27333e;color:#edf4fb;border:1px solid #475664;scroll-snap-align:start}
+.vehicleChip[aria-pressed="true"]{border-color:#d8fc67;color:#e2ff91}.vehicleChip strong,.vehicleChip span{display:block;font-size:10px}
+#shell[data-role="rider"] .riderCheckout{background:#182129;box-shadow:0 -7px 15px #182129e6;padding-top:2px}
+#shell[data-role="rider"] .riderCheckout .big{min-height:49px}.riderCheckout .payment{margin:3px 0 6px}
+@media(max-width:649px){
+ #shell[data-role="rider"][data-view="options"] #nav{display:none}
+ #shell[data-role="rider"][data-view="options"] #sheet{bottom:0;padding-bottom:13px}
+}

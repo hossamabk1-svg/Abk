@@ -64,9 +64,12 @@ function toast(msg){clearTimeout(noticeTimer);$('notice').textContent=msg;$('not
 const map=L.map('map',{zoomControl:false,attributionControl:true,minZoom:10,maxZoom:19,maxBounds:[[28.54,30.60],[28.76,30.95]],maxBoundsViscosity:.8,preferCanvas:true}).setView(center,15);
 map.attributionControl.remove();
 const terrain=L.layerGroup().addTo(map), overlay=L.layerGroup().addTo(map), villageLabels=L.layerGroup().addTo(map);
+const lines=[...REGION_ROADS,...CITY_MAP.lines], terrainLayers=[];
+const night={land:'#273139',water:'#253b4b',waterline:'#435b70',walk:'#3a444d',road:'#3b4652',major:'#657485',rail:'#7b8896'};
 const styles={land:{fillColor:'#cee1c3',fillOpacity:.8,stroke:false},water:{fillColor:'#b7d9e3',fillOpacity:.9,stroke:false},waterline:{color:'#a0cdd9',weight:3},walk:{color:'#d1d6c9',weight:1},road:{color:'#fff',weight:2.4},major:{color:'#e0c58f',weight:4},rail:{color:'#909a8c',weight:1.5,dashArray:'4 3'}};
-for(const kind of Object.keys(styles))for(const row of [...REGION_ROADS,...CITY_MAP.lines])if(row[0]===kind){
- (kind==='land'||kind==='water'?L.polygon:L.polyline)(row[1],{...styles[kind],interactive:false}).addTo(terrain);
+for(const kind of Object.keys(styles))for(const row of lines)if(row[0]===kind){
+ const layer=(kind==='land'||kind==='water'?L.polygon:L.polyline)(row[1],{...styles[kind],interactive:false}).addTo(terrain);
+ terrainLayers.push([kind,layer]);
 }
 for(const p of VILLAGES.filter(v=>Number.isFinite(v[2]))){
   const title=make('span','villageLabel',p[0]);
@@ -77,22 +80,98 @@ function villageVisibility(){
  else if(!map.hasLayer(villageLabels))map.addLayer(villageLabels);
 }
 map.on('zoomend',villageVisibility);
+// Local overview only: offline roads have no turn restrictions or traffic feed.
+const roadDist=(a,b)=>Math.hypot(a[0]-b[0],(a[1]-b[1])*.88);
+let roadGraph, lastRoadKey, lastRoadPath;
+function routePreview(from,to){
+ const start=[from.lat,from.lng],end=[to.lat,to.lng],key=JSON.stringify([start,end]);
+ if(lastRoadKey===key)return lastRoadPath;
+ lastRoadKey=key;lastRoadPath=null;
+ if(!roadGraph){
+  const nodes=new Map(),node=p=>{
+   const k=p.map(n=>Number(n).toFixed(6)).join(',');
+   if(!nodes.has(k))nodes.set(k,{p,edges:[]});
+   return nodes.get(k);
+  };
+  for(const [kind,points] of lines)if(kind==='road'||kind==='major'){
+   for(let i=1;i<points.length;i++){
+    const a=node(points[i-1]),b=node(points[i]);if(a===b)continue;
+    const d=roadDist(a.p,b.p);a.edges.push([b,d]);b.edges.push([a,d]);
+   }
+  }
+  roadGraph=[...nodes.values()];
+ }
+ const closest=(p)=>{
+  let result=null,best=.0025;
+  for(const n of roadGraph){const d=roadDist(p,n.p);if(d<best){best=d;result=n;}}
+  return result;
+ };
+ const a=closest(start),b=closest(end);if(!a||!b||a===b)return null;
+ const heap=[],push=entry=>{
+  let i=heap.length;heap.push(entry);
+  while(i>0){const p=(i-1)>>1;if(heap[p][0]<=entry[0])break;heap[i]=heap[p];i=p;}
+  heap[i]=entry;
+ },pop=()=>{
+  const top=heap[0],tail=heap.pop();if(!heap.length)return top;
+  let i=0;
+  while(i*2+1<heap.length){
+   let c=i*2+1;if(c+1<heap.length&&heap[c+1][0]<heap[c][0])c++;
+   if(tail[0]<=heap[c][0])break;heap[i]=heap[c];i=c;
+  }
+  heap[i]=tail;return top;
+ };
+ const g=new Map([[a,0]]),parents=new Map();
+ push([roadDist(a.p,b.p),a,0]);
+ while(heap.length){
+  const [,n,dist]=pop();if(dist!==g.get(n))continue;
+  if(n===b){
+   if(dist>roadDist(start,end)*2.4)return null;
+   const out=[end];let at=b;
+   while(at){out.push(at.p);at=parents.get(at);}
+   out.push(start);lastRoadPath=out.reverse();return lastRoadPath;
+  }
+  for(const [next,w] of n.edges){
+   const d=dist+w;if(d>=(g.get(next)??Infinity))continue;
+   g.set(next,d);parents.set(next,n);push([d+roadDist(next.p,b.p),next,d]);
+  }
+ }
+ return null;
+}
+let lastMode=false;
 let mapStamp;
 function drawMap(){
  const tracked=state.screen==='track'?state.rides.find(t=>t.id===state.activeId):null;
  const from=tracked?tracked.from:state.from,to=tracked?tracked.to:state.to;
  const hint=state.screen==='pick'?state.pending:null;
  const showPins=['home','pick','options','track'].includes(state.screen);
- const fresh=JSON.stringify([state.screen,from,to,hint,tracked?.location,sheet.clientHeight,innerWidth,innerHeight]);
+ const isRiderMap=state.role==='rider'&&['options','track'].includes(state.screen);
+ const correctRole=state.role;
+ if(lastMode!==isRiderMap){
+  lastMode=isRiderMap;
+  for(const [kind,layer] of terrainLayers){
+   const paint=isRiderMap?(kind==='land'||kind==='water'?{fillColor:night[kind]}:{color:night[kind]}):styles[kind];
+   layer.setStyle(paint);
+  }
+ }
+ const fresh=JSON.stringify([correctRole,state.screen,from,to,hint,tracked?.location,sheet.clientHeight,innerWidth,innerHeight]);
  if(fresh===mapStamp)return;mapStamp=fresh;
  overlay.clearLayers();
  const coords=p=>[p.lat,p.lng];
  const marker=(p,text,mode='')=>L.marker(coords(p),{interactive:false,keyboard:false,icon:L.divIcon({className:'route-pin '+mode,html:text,iconSize:[24,24],iconAnchor:[12,12]})}).addTo(overlay);
+ const preview=isRiderMap&&from&&to?routePreview(from,to):null;
+ const route=from&&to?(preview||[coords(from),coords(to)]):null;
+ if(showPins&&route&&isRiderMap)L.polyline(route,{weight:7,color:'#101821',opacity:.89,interactive:false,className:'rideRouteOutline'}).addTo(overlay);
+ if(showPins&&route)L.polyline(route,{weight:isRiderMap?4:3,color:isRiderMap?'#eff7ff':'#273b2a',dashArray:preview?null:'5 7',opacity:.95,interactive:false,className:'rideRoute'}).addTo(overlay);
  if(showPins&&from)marker(from,'●');
  if(showPins&&to)marker(to,'■','dest');
- if(showPins&&from&&to)L.polyline([coords(from),coords(to)],{weight:3,color:'#273b2a',dashArray:'5 7',opacity:.82,interactive:false}).addTo(overlay);
+ if(isRiderMap){
+  const hud=$('routeHud');hud.hidden=false;
+  const dest=box('destinationChip',iconBox('pin'),box('grow',make('small','',preview?'المسار التقريبي':'خط تقريبي مباشر'),make('strong','',to?.label||'الوجهة')));
+  const back=button('','mapBack',()=>state.screen==='track'?open('home'):search('to'),'back');back.setAttribute('aria-label','رجوع من الخريطة');
+  hud.replaceChildren(dest,back);
+ }else $('routeHud').hidden=true;
  if(hint)marker(hint,'+','driver');
- if(tracked?.location)marker(tracked.location,'◉','driver');
+ if(tracked?.location)marker(tracked.location,isRiderMap?icon('car',16):'◉','driver');
  requestAnimationFrame(()=>{
   if(innerWidth<650){
    const top=sheet.getBoundingClientRect().top;
@@ -100,7 +179,7 @@ function drawMap(){
   }else $('map').style.bottom='';
   map.invalidateSize({pan:false});
   if(state.screen==='pick'){if(hint)map.panInside(coords(hint),{padding:[30,32],animate:false});}
-  else if(showPins&&from&&to){map.fitBounds([coords(from),coords(to)],{maxZoom:17,padding:[54,45],animate:false});}
+  else if(showPins&&route){map.fitBounds(route,{maxZoom:17,paddingTopLeft:isRiderMap?[34,85]:[54,45],paddingBottomRight:[34,31],animate:false});}
   else if(state.screen==='home')map.setView(center,15,{animate:false});
   villageVisibility();
  });
@@ -216,18 +295,21 @@ async function book(){
  }finally{state.busy=false;render();}
 }
 function renderOptions(){
- const h=heading('اختار مشوارك','السعر قبل التأكيد',()=>search('to'));
- const list=box('vehicles');const q=state.quotes[state.service];
- for(const [id,title,note,key] of vehicles){
-  const b=button('','vehicle',()=>{state.service=id;render();});
-  b.setAttribute('aria-pressed',String(id===state.service));
-  const one=state.quotes[id];
-  b.disabled=state.busy||!one;
-  b.append(iconBox(key),box('grow',make('strong','',title),make('p','muted',note+(one?' · '+one.minutes+' د تقديريًا':''))),make('span','price',one?money(one.price):(state.busy?'…':'غير متاح')));list.append(b);
+ const q=state.quotes[state.service];
+ const [,title,note,vehicleIcon]=vehicles.find(v=>v[0]===state.service)||vehicles[0];
+ const h=box('head checkoutHeading',box('',make('p','kicker','مشوار · مغاغة'),make('h1','','اختار مشوارك')),make('span','tag','نسخة تجريبية'));
+ const chosen=box('chosenRide',box('chosenVehicle',icon(vehicleIcon,35)),
+   box('grow',make('strong','chosenTitle',title),make('p','muted',note),make('small','estimate',q?q.minutes+' د · '+q.km+' كم تقديريًا':'الوقت والمسافة بعد حساب السعر')),
+   make('strong','chosenFare',q?money(q.price):'—'));
+ const list=box('vehicleRail');list.setAttribute('role','group');list.setAttribute('aria-label','اختيارات المشوار');
+ for(const [id,name,,key] of vehicles){
+  const b=button('','vehicleChip',()=>{state.service=id;render();});const one=state.quotes[id];
+  b.setAttribute('aria-pressed',String(id===state.service));b.disabled=state.busy||!one;
+  b.append(icon(key,19),box('',make('strong','',name),make('span','',one?money(one.price):(state.busy?'…':'غير متاح'))));list.append(b);
  }
- const price=button(state.busy?'ثواني…':q?'تأكيد الطلب · '+money(q.price):'احسب السعر تاني','big',q?book:getOptions);price.disabled=state.busy;
- const pay=box('row payment',iconBox('cash'),box('grow',make('strong','','نقدي'),make('p','muted',q?q.minutes+' د · '+q.km+' كم · تقدير تجريبي':'الحجز والدفع في وضع المحاكاة')));
- sheet.append(h,routeSummary(state),list,pay,box('checkoutBar',price));
+ const price=button(state.busy?'بنحسب السعر…':q?'تأكيد الطلب · '+money(q.price):'احسب السعر تاني','big',q?book:getOptions);price.disabled=state.busy;
+ const pay=box('row payment',iconBox('cash'),box('grow',make('strong','','نقدي تجريبي'),make('p','muted','مفيش خصم حقيقي من حسابك')));
+ sheet.append(h,chosen,list,box('checkoutBar riderCheckout',pay,price));
 }
 async function refresh(){state.rides=await request('/rides');}
 async function act(t,action,pin){
@@ -475,6 +557,7 @@ function renderProfile(){
 }
 function render(){
  shell.dataset.view=state.screen;
+ shell.dataset.role=state.role;
  sheet.replaceChildren();
  const screen=state.screen,views={driverReview:renderDriverReview,login:renderLogin,home:renderHome,search:renderSearch,pick:renderPick,options:renderOptions,track:renderTrack,history:renderHistory,profile:renderProfile};
  views[screen]();

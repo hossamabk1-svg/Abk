@@ -6,7 +6,7 @@ const accounts=['rider','driver','admin'].map(role=>({id:'qa-'+role,role,token:r
 Object.assign(process.env,{ABK_PREVIEW:'0',ABK_CONNECTED_DEMO:'1',ABK_PILOT:'1',ABK_PILOT_FIXTURE:'1',ABK_PILOT_DB:':memory:',ABK_PILOT_USERS:JSON.stringify(accounts)});
 const server=require('../server');
 const origin='https://appassets.androidplatform.net';
-const assets=path.resolve(process.argv[2]||path.join(__dirname,'build','ota-405'));
+const assets=path.resolve(process.argv[2]||path.join(__dirname,'build','ota-406'));
 const type={'.html':'text/html; charset=utf-8','.js':'application/javascript','.css':'text/css','.wasm':'application/wasm'};
 (async()=>{
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -46,6 +46,16 @@ const type={'.html':'text/html; charset=utf-8','.js':'application/javascript','.
   await b(r,'إلى أين؟').click();await r.getByRole('textbox',{name:'الوجهة',exact:true}).fill('الشيخ زياد');
   await b(r,/الشيخ زياد/).click();
   await b(r,/تأكيد الطلب ·/).waitFor();
+  await r.locator('#routeHud').waitFor({state:'visible'});
+  await r.locator('.route-pin.dest').waitFor();
+  assert.match(await r.locator('#routeHud').innerText(),/الشيخ زياد/);
+  assert.equal(await r.locator('#sheet').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(24, 33, 41)');
+  await r.waitForFunction(()=>document.querySelector('#map').clientHeight>=innerHeight*.40);
+  assert.equal(await r.locator('#nav').isVisible(),false);
+  await b(r,/مشوار موتوسيكل/).click();
+  assert.match(await r.locator('.chosenRide').innerText(),/مشوار موتوسيكل/);
+  await b(r,/مشوار عادي/).click();
+  if(process.env.ABK_RIDER_SCREENSHOT)await r.screenshot({path:process.env.ABK_RIDER_SCREENSHOT});
   assert.equal(await b(r,/مشوار توصيل/).isDisabled(),true,'unavailable quote must not stop other quotes');
   await b(r,/تأكيد الطلب ·/).click();await see(r,'بندور على سائق');
   await b(d,/^طلبات ·/).click();await b(d,'اقبل المشوار').click();await see(r,'السائق في الطريق ليك');
