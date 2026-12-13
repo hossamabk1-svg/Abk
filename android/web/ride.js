@@ -248,6 +248,7 @@ function renderProfile(){
   make('p','muted','بدّل الدور عشان تجرب نفس الرحلة على الجهاز ده.'));
  const list=box('roleList');
  for(const r of Object.keys(roleName))list.append(button(r===state.role?roleName[r]+' · الحساب الحالي':'التبديل إلى '+roleName[r],r===state.role?'big accent':'light',()=>switchRole(r)));
+ sheet.append(make('p','muted','مشوار بيتحقق من تحديثات الخريطة والواجهة لما تفتحه ومعاك إنترنت.'));
  sheet.append(list,make('p','muted','الخريطة: © OpenStreetMap contributors · ODbL 1.0. مراكز القرى: GeoNames · CC BY 4.0.'),button('مسح بيانات التجربة','light',abkResetDemo));
 }
 function render(){

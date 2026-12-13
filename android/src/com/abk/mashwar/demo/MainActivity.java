@@ -3,6 +3,12 @@ package com.abk.mashwar.demo;
 import android.app.Activity;
 import android.os.Bundle;
 import android.net.Uri;
+import android.util.AtomicFile;
+import android.widget.Toast;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -23,12 +29,48 @@ public final class MainActivity extends Activity {
     private static boolean local(Uri url) {
         return "https".equals(url.getScheme()) && HOST.equals(url.getHost()) && url.getPort() == -1 && url.getUserInfo() == null;
     }
+    private final static Object UPDATE_LOCK=new Object();
+    private void checkContent(AtomicFile cache, String key, long onScreenVersion){
+        if(key==null)return;
+        Thread worker=new Thread(()->{
+            try{
+                synchronized(UPDATE_LOCK){
+                    long current=onScreenVersion;
+                    try(InputStream in=cache.openRead()){
+                        current=Math.max(current,ContentPack.verify(ContentPack.readBounded(in,ContentPack.MAX_PACK),key,ContentPack.BASE_VERSION).version);
+                    }catch(Exception ignored){}
+                    byte[] bytes=ContentPack.download();
+                    ContentPack.verify(bytes,key,current);
+                    FileOutputStream file=cache.startWrite();
+                    try{file.write(bytes);cache.finishWrite(file);}
+                    catch(IOException err){cache.failWrite(file);throw err;}
+                }
+                runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())Toast.makeText(this,"تحديث مشوار اتحمّل. هيشتغل لما تفتح التطبيق من جديد.",Toast.LENGTH_LONG).show();});
+            }catch(Exception ignored){ /* No connectivity or verified new content: keep the last working pack. */ }
+        },"abk-content-check");
+        worker.start();
+    }
+
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        AtomicFile cache=new AtomicFile(new File(getFilesDir(),"abk-content.pack"));
+        String key=null;
+        try(InputStream in=getAssets().open("ota.pub")){key=new String(ContentPack.readBounded(in,2048),StandardCharsets.US_ASCII).trim();}
+        catch(IOException ignored){}
+        ContentPack cached=null;
+        if(key!=null)try{
+            synchronized(UPDATE_LOCK){
+                try(InputStream in=cache.openRead()){
+                    cached=ContentPack.verify(ContentPack.readBounded(in,ContentPack.MAX_PACK),key,ContentPack.BASE_VERSION);
+                }
+            }
+        }catch(Exception ignored){}
+        final ContentPack sessionPack=cached;
         WebView view = new WebView(this);
         WebSettings options = view.getSettings();
         options.setJavaScriptEnabled(true);
         options.setDomStorageEnabled(true);
+        options.setCacheMode(WebSettings.LOAD_NO_CACHE);
         options.setAllowContentAccess(false);
         options.setAllowFileAccess(false);
         options.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -50,7 +92,9 @@ public final class MainActivity extends Activity {
                 headers.put("Cache-Control", "no-store");
                 headers.put("Content-Security-Policy", POLICY);
                 try {
-                    return new WebResourceResponse(mime, path.endsWith(".wasm") ? null : "UTF-8", 200, "OK", headers, getAssets().open("web" + path));
+                    byte[] downloaded=sessionPack==null?null:sessionPack.assets.get(path.substring(1));
+                    InputStream input=downloaded==null?getAssets().open("web"+path):new ByteArrayInputStream(downloaded);
+                    return new WebResourceResponse(mime,path.endsWith(".wasm")?null:"UTF-8",200,"OK",headers,input);
                 } catch (IOException e) {
                     return missing();
                 }
@@ -58,5 +102,6 @@ public final class MainActivity extends Activity {
         });
         setContentView(view);
         view.loadUrl(HOME);
+        checkContent(cache,key,sessionPack==null?ContentPack.BASE_VERSION:sessionPack.version);
     }
 }

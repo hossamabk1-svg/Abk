@@ -18,3 +18,6 @@ npm test
 The APK is saved in `android/build/ABK-Mashwar-Demo.apk`. The demo key is generated locally and is never a production release key. Keep the same local demo key to upgrade a matching installed APK in place.
 
 The Android WebView serves local assets under a restricted HTTPS origin. The demo reuses the pilot fare and trip state machine with an in-app SQLite database and synthetic accounts; production server authentication and database defaults are unchanged. The UI smoke test checks the packaged assets in a phone-sized Chromium viewport, not an Android runtime or a physical phone.
+
+## تحديثات المحتوى
+نسخة التأسيس تستعلم من مصدر HTTPS محدد عند فتح التطبيق. بتتحقق من توقيع حزمة المحتوى قبل حفظها، وبتستخدمها في الفتح التالي بدون إعادة تثبيت. يفضل التطبيق متاح بخريطة النسخة الأساسية أو آخر حزمة موثوقة لو الاتصال مش شغال. تحديثات الواجهة والخرائط والأسعار التجريبية ممكنة عبر الحزمة؛ أي تغيير في كود أندرويد أو الصلاحيات يحتاج APK. مخزن الرحلات المحلي نفسه محفوظ. حزمة المحتوى مفيهاش حسابات أو رحلات أو مفاتيح خاصة.

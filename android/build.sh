@@ -8,6 +8,7 @@ JAR="$SDK/platforms/android-35/android.jar"
 OUT="$PWD/build"
 mkdir -p "$OUT/res" "$OUT/classes" "$OUT/dex" "$OUT/assets"
 node prepare.cjs "$OUT/assets/web"
+cp ota.pub "$OUT/assets/ota.pub"
 "$TOOLS/aapt2" compile --dir res -o "$OUT/res/compiled.zip"
 "$TOOLS/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -A "$OUT/assets" -o "$OUT/base.apk" "$OUT/res/compiled.zip"
 javac --release 8 -encoding UTF-8 -cp "$JAR" -d "$OUT/classes" $(find src -name '*.java')
