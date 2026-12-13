@@ -32,10 +32,14 @@ const vehicles=[
  ['delivery','مشوار توصيل','طرود وأغراض صغيرة','delivery']
 ];
 const center=[28.6465,30.8432];
-const mappedPlaces=[...CITY_MAP.places,...VILLAGES.filter(v=>Number.isFinite(v[2]))];
+const minyaPlaces=MINYA_DIRECTORY.places,cairoPlaces=MINYA_DIRECTORY.cairo;
+const mappedPlaces=[...CITY_MAP.places,...minyaPlaces,...cairoPlaces];
+const cairoArea=p=>!!p&&p.lat>=29.88&&p.lat<=30.22&&p.lng>=31.17&&p.lng<=31.66;
+const tripServices=(a,b)=>cairoArea(a)!==cairoArea(b)?vehicles.filter(v=>v[0]==='travel'):vehicles;
+const distanceKm=(a,b)=>{const r=Math.PI/180,x=Math.sin((a.lat-b.lat)*r*.5)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((a.lng-b.lng)*r*.5)**2;return 12742*Math.asin(Math.sqrt(Math.min(1,x)));};
 const seed={lat:28.646183,lng:30.840812,label:'وسط مغاغة'};
 const connected=window.ABK_APP||null;
-const state={screen:connected?'login':'home',role:connected?.role||'rider',token:'',loginMode:'password',driverRequests:[],profile:null,from:{...seed},to:null,pick:'to',pending:null,pickLabel:'',query:'',villageOnly:false,searchFor:'to',deskFilter:'all',reviewFilter:'all',quotes:{},service:'car',key:null,rides:[],activeId:null,busy:false};
+const state={screen:connected?'login':'home',role:connected?.role||'rider',token:'',loginMode:'password',driverRequests:[],profile:null,from:{...seed},to:null,pick:'to',pending:null,pickLabel:'',query:'',villageOnly:false,centerFilter:'',cairoOnly:false,searchFor:'to',driverPosition:null,deskFilter:'all',reviewFilter:'all',quotes:{},service:'car',key:null,rides:[],activeId:null,busy:false};
 const money=n=>new Intl.NumberFormat('ar-EG').format(n)+' ج.م.';
 async function request(p,d){
  if(!connected)return abkOfflineRequest(p,state.role,d);
@@ -61,9 +65,10 @@ function confirmAction(title,apply){
  overlay.onkeydown=e=>{if(e.key==='Escape')close();};
 }
 function toast(msg){clearTimeout(noticeTimer);$('notice').textContent=msg;$('notice').hidden=false;noticeTimer=setTimeout(()=>$('notice').hidden=true,3800);}
-const map=L.map('map',{zoomControl:false,attributionControl:true,minZoom:10,maxZoom:19,maxBounds:[[28.54,30.60],[28.76,30.95]],maxBoundsViscosity:.8,preferCanvas:true}).setView(center,15);
+const map=L.map('map',{zoomControl:false,attributionControl:true,minZoom:7,maxZoom:19,maxBounds:[[26.9,28.9],[30.55,32.15]],maxBoundsViscosity:.8,preferCanvas:true}).setView(center,15);
 map.attributionControl.remove();
-const terrain=L.layerGroup().addTo(map), overlay=L.layerGroup().addTo(map), villageLabels=L.layerGroup().addTo(map);
+const provinces=L.layerGroup().addTo(map),terrain=L.layerGroup().addTo(map), overlay=L.layerGroup().addTo(map), villageLabels=L.layerGroup(),cityLabels=L.layerGroup();
+const provinceShapes=MINYA_DIRECTORY.outline.map(([name,ring])=>L.polygon(ring,{color:'#9cae9c',weight:1,fillColor:'#e3e9df',fillOpacity:.6,interactive:false}).addTo(provinces));
 const lines=[...REGION_ROADS,...CITY_MAP.lines], terrainLayers=[];
 const night={land:'#273139',water:'#253b4b',waterline:'#435b70',walk:'#3a444d',road:'#3b4652',major:'#657485',rail:'#7b8896'};
 const styles={land:{fillColor:'#cee1c3',fillOpacity:.8,stroke:false},water:{fillColor:'#b7d9e3',fillOpacity:.9,stroke:false},waterline:{color:'#a0cdd9',weight:3},walk:{color:'#d1d6c9',weight:1},road:{color:'#fff',weight:2.4},major:{color:'#e0c58f',weight:4},rail:{color:'#909a8c',weight:1.5,dashArray:'4 3'}};
@@ -71,13 +76,20 @@ for(const kind of Object.keys(styles))for(const row of lines)if(row[0]===kind){
  const layer=(kind==='land'||kind==='water'?L.polygon:L.polyline)(row[1],{...styles[kind],interactive:false}).addTo(terrain);
  terrainLayers.push([kind,layer]);
 }
-for(const p of VILLAGES.filter(v=>Number.isFinite(v[2]))){
-  const title=make('span','villageLabel',p[0]);
-  L.marker([p[2],p[3]],{interactive:false,keyboard:false,icon:L.divIcon({className:'villageMarker',html:title,iconSize:[0,0]})}).addTo(villageLabels);
+for(const p of [...minyaPlaces,...cairoPlaces]){
+  const city=['city','travel'].includes(p[8]);
+  const title=make('span','villageLabel'+(city?' cityLabel':''),p[0].replace(/^مدينة /,''));
+  L.marker([p[2],p[3]],{interactive:false,keyboard:false,icon:L.divIcon({className:'villageMarker',html:title,iconSize:[0,0]})}).addTo(city?cityLabels:villageLabels);
 }
 function villageVisibility(){
- if(map.getZoom()>16||map.getZoom()<12){if(map.hasLayer(villageLabels))map.removeLayer(villageLabels);}
- else if(!map.hasLayer(villageLabels))map.addLayer(villageLabels);
+ const z=map.getZoom(),bounds=map.getBounds();
+ const cities=z>=8&&z<=15, villages=z>=12&&z<=16;
+ if(cities&&!map.hasLayer(cityLabels))map.addLayer(cityLabels);
+ else if(!cities&&map.hasLayer(cityLabels))map.removeLayer(cityLabels);
+ if(villages&&!map.hasLayer(villageLabels))map.addLayer(villageLabels);
+ else if(!villages&&map.hasLayer(villageLabels))map.removeLayer(villageLabels);
+ if(z<13&&!map.hasLayer(provinces))map.addLayer(provinces);
+ else if(z>=13&&map.hasLayer(provinces))map.removeLayer(provinces);
 }
 map.on('zoomend',villageVisibility);
 // Local overview only: offline roads have no turn restrictions or traffic feed.
@@ -140,20 +152,23 @@ function routePreview(from,to){
 let lastMode=false;
 let mapStamp;
 function drawMap(){
- const tracked=state.screen==='track'?state.rides.find(t=>t.id===state.activeId):null;
- const from=tracked?tracked.from:state.from,to=tracked?tracked.to:state.to;
+ const owns=t=>state.role==='driver'&&t.driverId===state.profile?.id&&['accepted','arrived','active'].includes(t.status);
+ const tracked=state.screen==='track'?state.rides.find(t=>t.id===state.activeId):state.screen==='home'&&state.role==='driver'?state.rides.find(owns):null;
+ const pickupFocus=tracked&&owns(tracked)&&tracked.status!=='active';
+ const from=tracked?tracked.from:state.role==='driver'?null:state.from,to=pickupFocus?null:tracked?tracked.to:state.role==='driver'?null:state.to;
  const hint=state.screen==='pick'?state.pending:null;
  const showPins=['home','pick','options','track'].includes(state.screen);
  const isRiderMap=state.role==='rider'&&['options','track'].includes(state.screen);
  const correctRole=state.role;
  if(lastMode!==isRiderMap){
   lastMode=isRiderMap;
+  for(const shape of provinceShapes)shape.setStyle(isRiderMap?{color:'#647687',fillColor:'#2c3944'}:{color:'#9cae9c',fillColor:'#e3e9df'});
   for(const [kind,layer] of terrainLayers){
    const paint=isRiderMap?(kind==='land'||kind==='water'?{fillColor:night[kind]}:{color:night[kind]}):styles[kind];
    layer.setStyle(paint);
   }
  }
- const fresh=JSON.stringify([correctRole,state.screen,from,to,hint,tracked?.location,sheet.clientHeight,innerWidth,innerHeight]);
+ const fresh=JSON.stringify([correctRole,state.screen,from,to,hint,tracked?.location,state.driverPosition,state.pickLabel,sheet.clientHeight,innerWidth,innerHeight]);
  if(fresh===mapStamp)return;mapStamp=fresh;
  overlay.clearLayers();
  const coords=p=>[p.lat,p.lng];
@@ -162,7 +177,7 @@ function drawMap(){
  const route=from&&to?(preview||[coords(from),coords(to)]):null;
  if(showPins&&route&&isRiderMap)L.polyline(route,{weight:7,color:'#101821',opacity:.89,interactive:false,className:'rideRouteOutline'}).addTo(overlay);
  if(showPins&&route)L.polyline(route,{weight:isRiderMap?4:3,color:isRiderMap?'#eff7ff':'#273b2a',dashArray:preview?null:'5 7',opacity:.95,interactive:false,className:'rideRoute'}).addTo(overlay);
- if(showPins&&from)marker(from,'●');
+ if(showPins&&from)marker(from,'●',pickupFocus?'customerPickup':'');
  if(showPins&&to)marker(to,'■','dest');
  if(isRiderMap){
   const hud=$('routeHud');hud.hidden=false;
@@ -171,14 +186,23 @@ function drawMap(){
   hud.replaceChildren(dest,back);
  }else $('routeHud').hidden=true;
  if(hint)marker(hint,'+','driver');
- if(tracked?.location)marker(tracked.location,isRiderMap?icon('car',16):'◉','driver');
+ if(tracked?.location&&state.role!=='driver')marker(tracked.location,isRiderMap?icon('car',16):'◉','driver');
+ if(pickupFocus&&state.driverPosition){
+  marker(state.driverPosition,icon('car',16),'driver');
+  L.polyline([coords(state.driverPosition),coords(from)],{color:'#526e31',weight:3,dashArray:'7 6',interactive:false}).addTo(overlay);
+ }
  requestAnimationFrame(()=>{
   if(innerWidth<650){
    const top=sheet.getBoundingClientRect().top;
    $('map').style.bottom=Math.max(0,innerHeight-Math.max(130,top+10))+'px';
   }else $('map').style.bottom='';
   map.invalidateSize({pan:false});
-  if(state.screen==='pick'){if(hint)map.panInside(coords(hint),{padding:[30,32],animate:false});}
+  if(state.screen==='pick'){
+   if(hint)map.panInside(coords(hint),{padding:[30,32],animate:false});
+  }else if(pickupFocus){
+   if(state.driverPosition)map.fitBounds([coords(from),coords(state.driverPosition)],{maxZoom:17,padding:[36,37],animate:false});
+   else map.setView(coords(from),16,{animate:false});
+  }
   else if(showPins&&route){map.fitBounds(route,{maxZoom:17,paddingTopLeft:isRiderMap?[34,85]:[54,45],paddingBottomRight:[34,31],animate:false});}
   else if(state.screen==='home')map.setView(center,15,{animate:false});
   villageVisibility();
@@ -187,7 +211,7 @@ function drawMap(){
 map.on('click',({latlng})=>{
  if(state.screen!=='pick')return;
  const near=mappedPlaces.find(p=>Math.hypot(p[2]-latlng.lat,p[3]-latlng.lng)<.00016);
- state.pending={lat:+latlng.lat.toFixed(6),lng:+latlng.lng.toFixed(6),label:state.pickLabel||near?.[0]||(state.pick==='from'?'نقطة ركوب على الخريطة':'وجهة على الخريطة')};
+ state.pending={lat:+latlng.lat.toFixed(6),lng:+latlng.lng.toFixed(6),label:state.pick==='driver'?'موقعي على الخريطة':(state.pickLabel||near?.[0]||(state.pick==='from'?'نقطة ركوب على الخريطة':'وجهة على الخريطة'))};
  render();
 });
 function heading(title,lead,back){
@@ -196,9 +220,12 @@ function heading(title,lead,back){
  return h;
 }
 function open(view){state.screen=view;render();}
-function search(kind='to',villages=false){state.searchFor=kind;state.query='';state.villageOnly=villages;open('search');}
-function chooseMap(kind,label=''){
- state.pick=kind;state.pickLabel=label;state.pending=kind==='from'&&!label?state.from:null;open('pick');
+function search(kind='to',villages=false,cairo=false){state.searchFor=kind;state.query='';state.villageOnly=villages;state.centerFilter='';state.cairoOnly=cairo;open('search');}
+function chooseMap(kind,label='',initial=null){
+ state.pick=kind;state.pickLabel=label;
+ const current=initial||(kind==='driver'?state.driverPosition:state[kind]);
+ state.pending=current?{...current}:null;
+ open('pick');if(current)map.setView([current.lat,current.lng],kind==='driver'?15:16,{animate:false});
 }
 function renderHome(){
  if(state.role!=='rider')return renderDesk();
@@ -207,8 +234,9 @@ function renderHome(){
  const find=button('إلى أين؟','searchButton',()=>search('to'),'search');
  const nearby=button('محطة قطار مغاغة','place',()=>choose('to',asPoint(CITY_MAP.places.find(p=>p[0]==='محطة قطار مغاغة'))),'pin');
  const go=existing?button(statuses[existing.status]+' · تفاصيل المشوار','big accent',()=>{state.activeId=existing.id;open('track');}):nearby;
- const villages=button('قرى مغاغة','light',()=>search('to',true),'map');
+ const villages=button('مدن وقرى المنيا','light',()=>search('to',true),'map');
  sheet.append(h,box('stack',existing?go:find,existing?find:box('row quick',go,villages)));
+ if(!existing)sheet.append(button('السفر إلى القاهرة','light cairoShortcut',()=>search('to',false,true),'travel'));
  const recent=recentPlaces();
  if(!existing&&recent.length){
   const quick=box('recentPlaces',make('h2','','وجهاتك الأخيرة'));
@@ -235,49 +263,68 @@ function renderSearch(){
  const fromField=make('input','field');fromField.placeholder='مكان الركوب';fromField.setAttribute('aria-label','مكان الركوب');fromField.value=state.searchFor==='from'?state.query:state.from.label;
  const toField=make('input','field');toField.placeholder='اختار وجهتك';toField.setAttribute('aria-label','الوجهة');toField.value=state.searchFor==='to'?state.query:state.to?.label||'';
  const items=box('places');
- const toggle=button('قرى مغاغة','filter',()=>{state.villageOnly=!state.villageOnly;show();});
+ let limit=30;
+ const toggle=button('مدن وقرى المنيا','filter',()=>{state.villageOnly=!state.villageOnly;state.cairoOnly=false;limit=30;show();});
+ const cairoButton=button('السفر للقاهرة','filter',()=>{state.cairoOnly=!state.cairoOnly;state.villageOnly=false;limit=30;show();});
+ const centerSelect=make('select','field');centerSelect.setAttribute('aria-label','مركز داخل المنيا');
+ for(const name of ['','العدوة','مغاغة','بني مزار','مطاي','سمالوط','المنيا','أبو قرقاص','ملوي','دير مواس']){
+  const option=make('option','',name||'كل مراكز المنيا');option.value=name;centerSelect.append(option);
+ }
+ centerSelect.value=state.centerFilter;
+ centerSelect.onchange=()=>{state.centerFilter=centerSelect.value;state.villageOnly=true;state.cairoOnly=false;limit=30;show();};
  const show=()=>{
   const text=norm(state.query),preferred=['الشيخ زياد','طنبدي','محطة قطار مغاغة','شارع الجمهورية','شارع صلاح سالم','وسط مغاغة'];
-  const all=state.villageOnly?VILLAGES:[...VILLAGES,...CITY_MAP.places];
+  cairoButton.hidden=state.searchFor==='from';cairoButton.setAttribute('aria-pressed',String(state.cairoOnly));
+  centerSelect.hidden=state.cairoOnly;
+  const all=state.cairoOnly?cairoPlaces:state.villageOnly||state.centerFilter?minyaPlaces.filter(p=>!state.centerFilter||p[7]===state.centerFilter):[...minyaPlaces,...CITY_MAP.places,...(state.searchFor==='to'?cairoPlaces:[])];
   const score=p=>Math.min(...[p[0],...(p[4]||[])].map(x=>{const v=norm(x);return v===text?0:v.startsWith(text)?1:v.includes(text)?2:9;}));
   const matches=text?all.filter(p=>score(p)<9).sort((a,b)=>score(a)-score(b)):
-   state.villageOnly?[...VILLAGES].sort((a,b)=>a[0].localeCompare(b[0],'ar')):
+   (state.villageOnly||state.centerFilter||state.cairoOnly)?[...all].sort((a,b)=>Number(b[8]==='city')-Number(a[8]==='city')||a[0].localeCompare(b[0],'ar')):
     preferred.map(s=>all.find(p=>norm(p[0])===norm(s))).filter(Boolean);
   items.replaceChildren();
   toggle.setAttribute('aria-pressed',String(state.villageOnly));
-  if(!matches.length)items.append(make('p','empty','مفيش اسم مطابق في خريطة مغاغة وقراها. اختار نقطة على الخريطة.'));
-  for(const p of matches.slice(0,state.villageOnly&&!text?41:18)){
+  if(!matches.length)items.append(make('p','empty','مفيش نتيجة في النطاق ده. جرّب مركز تاني أو اختار نقطة على الخريطة.'));
+  for(const p of matches.slice(0,limit)){
    const located=Number.isFinite(p[2])&&Number.isFinite(p[3]);
    const b=button('','place',()=>located?choose(state.searchFor,asPoint(p)):chooseMap(state.searchFor,p[0]));
-   const sub=located?p[1]:p[1]+' · حدد موقعها على الخريطة';
+   const sub=located?p[1]+(p[8]?' · نقطة تقريبية':''):p[1]+' · حدد موقعها على الخريطة';
    b.append(iconBox('pin'),box('grow',make('strong','',p[0]),make('small','muted',sub)));items.append(b);
   }
+  if(matches.length>limit)items.append(button('عرض المزيد','light',()=>{limit+=30;show();}));
   mapButton.textContent=state.searchFor==='from'?'حدد مكان الركوب على الخريطة':'حدد الوجهة على الخريطة';
  };
- const mapButton=button('','light',()=>chooseMap(state.searchFor),'map');
+ const mapButton=button('','light',()=>chooseMap(state.searchFor,'',state.cairoOnly?asPoint(cairoPlaces[0]):null),'map');
  for(const [el,key] of [[fromField,'from'],[toField,'to']]){
-  el.onfocus=()=>{if(state.searchFor!==key){state.searchFor=key;state.query='';el.select();show();}};
-  el.oninput=()=>{state.searchFor=key;state.query=el.value;show();};
+  el.onfocus=()=>{if(state.searchFor!==key){state.searchFor=key;state.query='';state.cairoOnly=false;limit=30;el.select();show();}};
+  el.oninput=()=>{state.searchFor=key;state.query=el.value;limit=30;show();};
   el.onkeydown=e=>{if(e.key==='Enter'){const first=items.querySelector('button');first?.click();}};
  }
  const fields=box('stack',box('row',iconBox('dot'),fromField),box('row',iconBox('square'),toField),mapButton);
- sheet.append(heading('خطط لمشوارك','نقطة الركوب والوجهة',()=>open('home')),fields,box('row filterRow',toggle,make('span','muted','بحث بدون إنترنت')),items);show();
+ sheet.append(heading('خطط لمشوارك','نقطة الركوب والوجهة',()=>open('home')),fields,box('row filterRow',toggle,cairoButton),centerSelect,items);show();
 }
 async function choose(kind,point){
  state[kind]=point;state.quotes={};state.key=null;
  if(state.to&&state.from)await getOptions();else search('to');
 }
 function renderPick(){
- const h=heading(state.pick==='from'?'حدد مكان الركوب':'حدد الوجهة',state.pickLabel||'اضغط على الخريطة',()=>search(state.pick));
- const b=button(state.pick==='from'?'تأكيد مكان الركوب':'تأكيد الوجهة','big',()=>choose(state.pick,state.pending));
- b.disabled=!state.pending;sheet.append(h,box('stack',make('p','muted',state.pending?.label||'اضغط على نقطة داخل مغاغة'),b));
+ const driver=state.pick==='driver',from=state.pick==='from';
+ const h=heading(driver?'حدد موقعك':from?'حدد مكان الركوب':'حدد الوجهة',state.pickLabel||'اضغط على الخريطة',()=>driver?open('home'):search(state.pick));
+ const b=button(driver?'احفظ موقعي':from?'تأكيد مكان الركوب':'تأكيد الوجهة','big',()=>{
+  if(driver){state.driverPosition={...state.pending};open('home');}
+  else return choose(state.pick,state.pending);
+ });
+ b.disabled=!state.pending;
+ sheet.append(h,box('stack',make('p','muted',state.pending?.label||'اضغط على نقطة لتحديدها'),b));
 }
 let quoteEpoch=0;
 async function getOptions(){
  const epoch=++quoteEpoch, from=state.from, to=state.to;
+ const allowed=tripServices(from,to);
+ if(allowed.length===1)state.service='travel';
+ else if(state.service==='travel')state.service='car';
  state.busy=true; open('options');
  try {
-  const result=await Promise.allSettled(vehicles.map(async ([id])=>[id,await request('/quotes',{from,to,service:id})]));
+  const result=await Promise.allSettled(allowed.map(async ([id])=>[id,await request('/quotes',{from,to,service:id})]));
   if(epoch!==quoteEpoch||state.from!==from||state.to!==to)return;
   state.quotes=Object.fromEntries(result.filter(r=>r.status==='fulfilled').map(r=>r.value));
   const first=Object.keys(state.quotes)[0];
@@ -297,19 +344,20 @@ async function book(){
 function renderOptions(){
  const q=state.quotes[state.service];
  const [,title,note,vehicleIcon]=vehicles.find(v=>v[0]===state.service)||vehicles[0];
- const h=box('head checkoutHeading',box('',make('p','kicker','مشوار · مغاغة'),make('h1','','اختار مشوارك')),make('span','tag','نسخة تجريبية'));
+ const h=box('head checkoutHeading',box('',make('p','kicker',cairoArea(state.to)?'سفر من المنيا إلى القاهرة':'مشوار · المنيا'),make('h1','','اختار مشوارك')),make('span','tag','نسخة تجريبية'));
  const chosen=box('chosenRide',box('chosenVehicle',icon(vehicleIcon,35)),
    box('grow',make('strong','chosenTitle',title),make('p','muted',note),make('small','estimate',q?q.minutes+' د · '+q.km+' كم تقديريًا':'الوقت والمسافة بعد حساب السعر')),
    make('strong','chosenFare',q?money(q.price):'—'));
  const list=box('vehicleRail');list.setAttribute('role','group');list.setAttribute('aria-label','اختيارات المشوار');
- for(const [id,name,,key] of vehicles){
+ for(const [id,name,,key] of tripServices(state.from,state.to)){
   const b=button('','vehicleChip',()=>{state.service=id;render();});const one=state.quotes[id];
   b.setAttribute('aria-pressed',String(id===state.service));b.disabled=state.busy||!one;
   b.append(icon(key,19),box('',make('strong','',name),make('span','',one?money(one.price):(state.busy?'…':'غير متاح'))));list.append(b);
  }
  const price=button(state.busy?'بنحسب السعر…':q?'تأكيد الطلب · '+money(q.price):'احسب السعر تاني','big',q?book:getOptions);price.disabled=state.busy;
  const pay=box('row payment',iconBox('cash'),box('grow',make('strong','','نقدي تجريبي'),make('p','muted','مفيش خصم حقيقي من حسابك')));
- sheet.append(h,chosen,list,box('checkoutBar riderCheckout',pay,price));
+ const edit=box('row pickupAdjustment',button('ظبّط مكان الركوب','light',()=>chooseMap('from',state.from.label,state.from),'pin'),button('ظبّط الوجهة','light',()=>chooseMap('to',state.to.label,state.to),'pin'));
+ sheet.append(h,chosen,list,edit,box('checkoutBar riderCheckout',pay,price));
 }
 async function refresh(){state.rides=await request('/rides');}
 async function act(t,action,pin){
@@ -327,6 +375,20 @@ function routeSummary(t){
   box('routeStop',iconBox('dot'),box('grow',make('small','muted','الركوب'),make('strong','',t.from.label||'منطقة الركوب'))),
   box('routeStop',iconBox('square'),box('grow',make('small','muted','الوجهة'),make('strong','',t.to.label||'منطقة الوجهة'))));
 }
+function driverDistance(t){
+ if(!state.driverPosition||!t.from)return null;
+ const km=distanceKm(state.driverPosition,t.from);
+ if(t.status==='requested')return (km<1?'أقل من ١ كم':Math.max(1,Math.round(km))+' كم')+' تقريبًا لمنطقة الركوب';
+ return (km<1?Math.round(km*1000)+' م':km.toFixed(1)+' كم')+' مسافة مباشرة لدبوس الركوب';
+}
+function locateDriver(){
+ const manual=()=>chooseMap('driver');
+ if(!navigator.geolocation){manual();return;}
+ navigator.geolocation.getCurrentPosition(({coords})=>{
+  if(state.role!=='driver')return;
+  state.driverPosition={lat:coords.latitude,lng:coords.longitude,label:'موقعي الحالي'};render();
+ },()=>{toast('الموقع التلقائي مش متاح. حدد مكانك على الخريطة.');manual();},{enableHighAccuracy:true,maximumAge:10000,timeout:7000});
+}
 function details(t){
  const card=box('tripCard',box('row apart',make('strong','',statuses[t.status]),make('strong','price',money(t.price))),
   routeSummary(t),progress(t));
@@ -336,6 +398,11 @@ function details(t){
  if(t.location)card.append(make('p','muted','موقع السائق التجريبي متحدّث'));
  if(t.receipt)card.append(box('line',iconBox('cash'),box('',make('strong','','إيصال الرحلة · '+money(t.receipt.paidInCash)),make('p','muted','دفع نقدي تجريبي · '+t.receipt.number.slice(0,8)))));
  const controls=box('controls');
+ if(state.role==='driver'&&['requested','accepted','arrived','active'].includes(t.status)){
+  const proximity=driverDistance(t);
+  card.append(box('line driverProximity',iconBox('pin'),box('grow',make('strong','',proximity||'حدد موقعك عشان تعرف المسافة'),make('p','muted',t.status==='requested'?'تقدير فقط؛ الدبوس الدقيق يظهر بعد القبول':'دبوس الركوب اللي اختاره العميل، مش تتبّع مباشر'))));
+  if(t.status!=='requested'&&t.driverId===state.profile?.id&&state.screen!=='track')controls.append(button('مكان العميل على الخريطة','light',()=>{state.activeId=t.id;open('track');},'map'));
+ }
  if(state.role==='driver'&&t.status==='requested')controls.append(button('اقبل المشوار','big accent',()=>act(t,'accept')));
  if(state.role==='driver'&&t.driverId===state.profile?.id){
   if(t.status==='accepted')controls.append(button('وصلت للراكب','big',()=>act(t,'arrive')));
@@ -396,6 +463,7 @@ function renderDesk(){
  sheet.append(heading(isDriver?'طلبات المشاوير':'لوحة الإدارة',isDriver?'مساحة السائق · نسخة تجريبية':'متابعة التشغيل · نسخة تجريبية'),
   box('metrics',metric('طلبات جديدة',count(rides,waiting)),metric('على الطريق',count(scope,moving)),metric('نقدي تجريبي',money(cash))));
  const actions=box('deskActions',button('تحديث المشاوير','light',async()=>{await refresh();render();}));
+ if(isDriver)actions.prepend(box('row driverLocate',button('استخدم موقعي','light',locateDriver,'dot'),button('حدد موقعي على الخريطة','light',()=>chooseMap('driver'),'map')));
  if(connected&&!isDriver)actions.prepend(button('طلبات السائقين','big accent',openDriverReview));
  sheet.append(actions);
  const tabs=[['all','الكل',rides.length],['new','طلبات',count(rides,waiting)],['moving','جارية',count(scope,moving)],['done','مكتملة',count(scope,complete)]];
@@ -408,7 +476,7 @@ function renderDesk(){
 }
 async function switchRole(role){
  const who=await abkOfflineRequest('/me',role);
- state.role=role;state.deskFilter='all';state.profile=who;state.screen='home';state.quotes={};state.activeId=null;
+ state.role=role;state.driverPosition=null;state.deskFilter='all';state.profile=who;state.screen='home';state.quotes={};state.activeId=null;
  await refresh();render();
 }
 let poll;
@@ -545,7 +613,7 @@ function renderProfile(){
  sheet.append(heading('حسابي','مشوار · مغاغة'),box('row line',iconBox('user'),box('',make('strong','',state.profile?.name||'حساب التجربة'),make('small','muted',roleName[state.role]))),
   make('p','muted','بدّل الدور عشان تجرب نفس الرحلة على الجهاز ده.'));
  if(connected){
-  sheet.append(button('تسجيل الخروج','light',async()=>{if(state.role==='rider')try{await request('/auth/logout',{});}catch{} state.token='';state.profile=null;state.rides=[];sessionStorage.removeItem('abk.pilot.session');clearInterval(poll);open('login');}),
+  sheet.append(button('تسجيل الخروج','light',async()=>{if(state.role==='rider')try{await request('/auth/logout',{});}catch{} state.token='';state.profile=null;state.driverPosition=null;state.rides=[];sessionStorage.removeItem('abk.pilot.session');clearInterval(poll);open('login');}),
     make('p','muted','الحساب ده مخصص لـ '+roleName[state.role]+'.'),
     box('line',make('strong','','تحديثات مشوار'),make('p','muted','إصدار الواجهة: '+(document.documentElement.dataset.release||'الأساسي')+' · التحديثات بتنزل تلقائيًا مع الإنترنت.')));
   return;
@@ -553,7 +621,7 @@ function renderProfile(){
  const list=box('roleList');
  for(const r of Object.keys(roleName))list.append(button(r===state.role?roleName[r]+' · الحساب الحالي':'التبديل إلى '+roleName[r],r===state.role?'big accent':'light',()=>switchRole(r)));
  sheet.append(make('p','muted','مشوار بيتحقق من تحديثات الخريطة والواجهة لما تفتحه ومعاك إنترنت.'));
- sheet.append(list,make('p','muted','الخريطة: © OpenStreetMap contributors · ODbL 1.0. مراكز القرى: GeoNames · CC BY 4.0.'),button('مسح بيانات التجربة','light',abkResetDemo));
+ sheet.append(list,make('p','muted','الخريطة: © OpenStreetMap · ODbL 1.0. نقاط المنيا: CAPMAS / UN OCHA / HDX (CC BY-IGO) وGeoNames (CC BY 4.0).'),button('مسح بيانات التجربة','light',abkResetDemo));
 }
 function render(){
  shell.dataset.view=state.screen;

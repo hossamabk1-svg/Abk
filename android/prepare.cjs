@@ -12,6 +12,6 @@ copy('leaflet-license.txt','node_modules','leaflet','LICENSE');
 copy('sql-js-license.txt','node_modules','sql.js','LICENSE');
 copy('osm-notice.txt','map','NOTICE.md');
 put('city-map.js','const CITY_MAP='+read('map','maghagha.json')+';');
-put('region-map.js','const REGION_ROADS='+require('node:zlib').gunzipSync(fs.readFileSync(from('map','region-roads.json.gz'))).toString('utf8')+';const VILLAGES='+read('map','villages.json')+';');
+put('region-map.js','const REGION_ROADS='+require('node:zlib').gunzipSync(fs.readFileSync(from('map','region-roads.json.gz'))).toString('utf8')+';const VILLAGES='+read('map','villages.json')+';const MINYA_DIRECTORY='+read('map','minya-directory.json')+';');
 put('demo-core.js',"const DEMO_CONFIG="+read('..','config.json')+';\n'+read('web','offline-demo.js').replace('PILOT_LOGIC',()=>read('..','pilot.js')));
 for(const filename of ['index.html','ride.css','ride.js'])copy(filename,'web',filename);

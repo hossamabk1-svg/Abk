@@ -29,6 +29,9 @@ else
   printf '%s\n%s\n' "$ROLE" "$HOST" >"$OUT/assets/connected.txt"
   sed -e "s/package=\"com.abk.mashwar.demo\"/package=\"com.abk.mashwar.$ROLE\"/" -e "s/android:label=\"مشوار · تجربة\"/android:label=\"$LABEL\"/" -e "s|android:icon=\"@drawable/ic_mashwar\"|android:icon=\"@mipmap/ic_mashwar_$ROLE\" android:roundIcon=\"@mipmap/ic_mashwar_$ROLE\"|" AndroidManifest.xml >"$OUT/AndroidManifest.xml"
 fi
+if [[ "$ROLE" == driver ]]; then
+  sed -i '/android.permission.INTERNET/a\  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>' "$OUT/AndroidManifest.xml"
+fi
 "$TOOLS/aapt2" compile --dir res -o "$OUT/res/compiled.zip"
 "$TOOLS/aapt2" link -I "$JAR" --manifest "$OUT/AndroidManifest.xml" -A "$OUT/assets" -o "$OUT/base.apk" "$OUT/res/compiled.zip"
 javac --release 8 -encoding UTF-8 -cp "$JAR" -d "$OUT/classes" $(find src -name '*.java')

@@ -1,6 +1,9 @@
 package com.abk.mashwar.demo;
 
 import android.app.Activity;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.webkit.GeolocationPermissions;
 import android.content.Intent;
 import android.content.ActivityNotFoundException;
 import android.os.Bundle;
@@ -27,7 +30,22 @@ import java.util.HashMap;
 import java.util.Map;
 
 public final class MainActivity extends Activity {
-    private static final int PICK_SAMPLE=719;
+    private static final int PICK_SAMPLE=719, LOCATE_DRIVER=720;
+    private GeolocationPermissions.Callback geoCallback;
+    private String geoOrigin;
+    private boolean locationGranted(){
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED
+            ||checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED;
+    }
+    private boolean isTrustedGeoOrigin(String origin){
+        return ("https://"+HOST).equals(origin)||("https://"+HOST+"/").equals(origin);
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code!=LOCATE_DRIVER||geoCallback==null)return;
+        geoCallback.invoke(geoOrigin,locationGranted()&&contentView!=null&&HOME.equals(contentView.getUrl()),false);
+        geoCallback=null;geoOrigin=null;
+    }
     private ValueCallback<Uri[]> picker;
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
@@ -38,6 +56,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy(){
         if(picker!=null){picker.onReceiveValue(null);picker=null;}
+        if(geoCallback!=null){geoCallback.invoke(geoOrigin,false,false);geoCallback=null;geoOrigin=null;}
         super.onDestroy();
     }
     private static final String HOST = "appassets.androidplatform.net";
@@ -130,8 +149,14 @@ public final class MainActivity extends Activity {
         options.setAllowContentAccess("driver".equals(role));
         options.setAllowFileAccess(false);
         options.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        options.setGeolocationEnabled(false);
+        options.setGeolocationEnabled("driver".equals(role));
         if("driver".equals(role))view.setWebChromeClient(new WebChromeClient(){
+            @Override public void onGeolocationPermissionsShowPrompt(String origin,GeolocationPermissions.Callback callback){
+                if(!isTrustedGeoOrigin(origin)||!HOME.equals(view.getUrl())||geoCallback!=null){callback.invoke(origin,false,false);return;}
+                if(locationGranted()){callback.invoke(origin,true,false);return;}
+                geoOrigin=origin;geoCallback=callback;
+                requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION},LOCATE_DRIVER);
+            }
             @Override public boolean onShowFileChooser(WebView web,ValueCallback<Uri[]> cb,FileChooserParams params){
                 if(!HOME.equals(web.getUrl()))return false;
                 if(picker!=null)picker.onReceiveValue(null);
