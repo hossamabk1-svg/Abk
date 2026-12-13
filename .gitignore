@@ -3,3 +3,6 @@
 *.sqlite-shm
 node_modules/
 .env
+
+*.sqlite-wal
+*.sqlite-shm

@@ -8,12 +8,27 @@ const trips={
  get:id=>{const row=db.prepare('SELECT data FROM trips WHERE id=?').get(String(id));return row?JSON.parse(row.data):undefined},
  set:(id,t)=>db.prepare('INSERT INTO trips(id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(id,JSON.stringify(t))
 };
+const pilot=process.env.ABK_PILOT==='1' ? require('./pilot').createPilot({
+  file:process.env.ABK_PILOT_DB || path.join(__dirname,'abk-pilot.sqlite'),
+  users:JSON.parse(process.env.ABK_PILOT_USERS || '[]'), router:process.env.ABK_ROUTER_URL,
+  fixture:process.env.ABK_PILOT_FIXTURE==='1'
+}):null;
 const config=()=>JSON.parse(fs.readFileSync(path.join(__dirname,'config.json'),'utf8'));
 const send=(r,s,d)=>{r.writeHead(s,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});r.end(JSON.stringify(d))};
 const body=async q=>{let b='';for await(const c of q){b+=c;if(b.length>8192)throw Error('large body')}return JSON.parse(b||'{}')};
 const server=http.createServer(async(q,r)=>{try{const u=new URL(q.url,'http://localhost');const p=u.pathname;
 if(q.method==='GET'&&p==='/'){r.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline' https://unpkg.com; script-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com"});return r.end(fs.readFileSync(path.join(__dirname,'index.html')))}
 if(process.env.ABK_PREVIEW==='1' && p.startsWith('/api/') && p!=='/api/config')return send(r,403,{error:'Preview only'});
+if(q.method==='GET'&&p==='/pilot' && pilot && process.env.ABK_PREVIEW!=='1'){
+  r.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline' https://unpkg.com; script-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https://tile.openstreetmap.org https://unpkg.com; frame-ancestors 'none'; base-uri 'none'"});
+  return r.end(fs.readFileSync(path.join(__dirname,'pilot.html')));
+}
+if(p.startsWith('/api/pilot/')) {
+  if(!pilot)return send(r,404,{error:'Pilot disabled'});
+  try {const [status,value]=await pilot.handle(q,p,body,config);return send(r,status,value);}
+  catch(e){return send(r,Number.isInteger(e.code)?e.code:400,{error:Number.isInteger(e.code)?e.message:'Invalid request'});}
+}
+if(pilot && p.startsWith('/api/') && p!=='/api/config')return send(r,404,{error:'Legacy demo disabled'});
 if(q.method==='GET'&&p==='/health')return send(r,200,{ok:true,preview:process.env.ABK_PREVIEW==='1'});
 if(q.method==='GET'&&p==='/api/config')return send(r,200,config());
 if(q.method==='GET'&&p==='/api/trips')return send(r,200,[...trips.values()]);
