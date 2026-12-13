@@ -11,7 +11,7 @@ const trips={
 const pilot=process.env.ABK_PILOT==='1' ? require('./pilot').createPilot({
   file:process.env.ABK_PILOT_DB || path.join(__dirname,'abk-pilot.sqlite'),
   users:JSON.parse(process.env.ABK_PILOT_USERS || '[]'), router:process.env.ABK_ROUTER_URL,
-  fixture:process.env.ABK_PILOT_FIXTURE==='1'
+  fixture:process.env.ABK_PILOT_FIXTURE==='1', enableCustomerAuth:process.env.ABK_CONNECTED_DEMO==='1' && process.env.ABK_PILOT_FIXTURE==='1'
 }):null;
 const connectedDemo=process.env.ABK_CONNECTED_DEMO==='1';
 if(connectedDemo&&(!pilot||process.env.ABK_PILOT_FIXTURE!=='1'||process.env.ABK_PREVIEW==='1'))
@@ -19,7 +19,12 @@ if(connectedDemo&&(!pilot||process.env.ABK_PILOT_FIXTURE!=='1'||process.env.ABK_
 const webviewOrigin='https://appassets.androidplatform.net';
 const config=()=>JSON.parse(fs.readFileSync(path.join(__dirname,'config.json'),'utf8'));
 const send=(r,s,d)=>{r.writeHead(s,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});r.end(JSON.stringify(d))};
-const body=async q=>{let b='';for await(const c of q){b+=c;if(b.length>8192)throw Error('large body')}return JSON.parse(b||'{}')};
+const body=async(q,limit=8192)=>{
+  if(Number(q.headers['content-length'])>limit)throw Object.assign(new Error('الملفات أكبر من الحجم المسموح'),{code:413});
+  const chunks=[];let size=0;
+  for await(const c of q){size+=c.length;if(size>limit)throw Object.assign(new Error('الملفات أكبر من الحجم المسموح'),{code:413});chunks.push(c);}
+  return JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
+};
 const server=http.createServer(async(q,r)=>{try{const u=new URL(q.url,'http://localhost');const p=u.pathname;
 if(connectedDemo){
   if(p==='/health'&&q.method==='GET')return send(r,200,{ok:true,mode:'connected-demo',fixture:true});
@@ -44,7 +49,7 @@ if(q.method==='GET'&&p==='/pilot' && pilot && process.env.ABK_PREVIEW!=='1'){
 }
 if(p.startsWith('/api/pilot/')) {
   if(!pilot)return send(r,404,{error:'Pilot disabled'});
-  try {const [status,value]=await pilot.handle(q,p,body,config);return send(r,status,value);}
+  try {const [status,value]=await pilot.handle(q,p,q=>body(q,p==='/api/pilot/auth/driver-register'&&connectedDemo?1_900_000:8192),config);return send(r,status,value);}
   catch(e){return send(r,Number.isInteger(e.code)?e.code:400,{error:Number.isInteger(e.code)?e.message:'Invalid request'});}
 }
 if(pilot && p.startsWith('/api/') && p!=='/api/config')return send(r,404,{error:'Legacy demo disabled'});

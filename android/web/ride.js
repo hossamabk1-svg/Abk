@@ -33,10 +33,32 @@ const vehicles=[
 const center=[28.6465,30.8432];
 const mappedPlaces=[...CITY_MAP.places,...VILLAGES.filter(v=>Number.isFinite(v[2]))];
 const seed={lat:28.646183,lng:30.840812,label:'وسط مغاغة'};
-const state={screen:'home',role:'rider',profile:null,from:{...seed},to:null,pick:'to',pending:null,pickLabel:'',query:'',villageOnly:false,searchFor:'to',quotes:{},service:'car',key:null,rides:[],activeId:null,busy:false};
+const connected=window.ABK_APP||null;
+const state={screen:connected?'login':'home',role:connected?.role||'rider',token:'',loginMode:'password',driverRequests:[],profile:null,from:{...seed},to:null,pick:'to',pending:null,pickLabel:'',query:'',villageOnly:false,searchFor:'to',quotes:{},service:'car',key:null,rides:[],activeId:null,busy:false};
 const money=n=>new Intl.NumberFormat('ar-EG').format(n)+' ج.م.';
-const request=(p,d)=>abkOfflineRequest(p,state.role,d);
+async function request(p,d){
+ if(!connected)return abkOfflineRequest(p,state.role,d);
+ let response;
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),50000);
+ try{
+   response=await fetch(connected.origin+'/api/pilot'+p,{method:d?'POST':'GET',headers:{...(state.token?{Authorization:'Bearer '+state.token}:{}),...(d?{'Content-Type':'application/json'}:{})},body:d?JSON.stringify(d):undefined,signal:c.signal,credentials:'omit',redirect:'error',cache:'no-store'});
+ }catch(e){throw Error('السيرفر التجريبي مش متاح دلوقتي. اتأكد من الإنترنت وجرب تاني.');}
+ finally{clearTimeout(timer);}
+ let body;try{body=await response.json();}catch{throw Error('السيرفر التجريبي لسه بيبدأ. جرّب تاني.');}
+ if(!response.ok)throw Error(body.error||'الطلب ما تمش');
+ return body;
+}
 let noticeTimer;
+function confirmAction(title,apply){
+ const existing=$('abk-confirm');if(existing)existing.remove();
+ const overlay=box('confirmOverlay');overlay.id='abk-confirm';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label',title);
+ const close=()=>overlay.remove();
+ const back=button('رجوع','light',close);
+ const go=button('تأكيد','big',async()=>{close();await apply();});
+ overlay.append(box('confirmPanel',make('h2','',title),box('row',back,go)));
+ shell.append(overlay);back.focus();
+ overlay.onkeydown=e=>{if(e.key==='Escape')close();};
+}
 function toast(msg){clearTimeout(noticeTimer);$('notice').textContent=msg;$('notice').hidden=false;noticeTimer=setTimeout(()=>$('notice').hidden=true,3800);}
 const map=L.map('map',{zoomControl:false,attributionControl:true,minZoom:10,maxZoom:19,maxBounds:[[28.54,30.60],[28.76,30.95]],maxBoundsViscosity:.8,preferCanvas:true}).setView(center,15);
 map.attributionControl.remove();
@@ -208,7 +230,11 @@ function details(t){
   if(t.status==='active')controls.append(button('إنهاء المشوار','big',()=>act(t,'complete')));
   if(['accepted','arrived','active'].includes(t.status))controls.append(button('تحديث موقع السائق التجريبي','light',()=>position(t)));
  }
- if(['rider','admin'].includes(state.role)&&order.slice(0,3).includes(t.status))controls.append(button('إلغاء المشوار','danger',()=>{if(confirm('تلغي المشوار التجريبي ده؟'))return act(t,'cancel');}));
+ if(t.cancellation)card.append(make('p','muted','الإلغاء بواسطة: '+roleName[t.cancellation.role]));
+ if(order.slice(0,3).includes(t.status)&&
+  (['rider','admin'].includes(state.role)||state.role==='driver'&&t.driverId===state.profile?.id&&t.status!=='requested')){
+   controls.append(button('إلغاء المشوار','danger',()=>confirmAction('تلغي المشوار التجريبي ده؟',()=>act(t,'cancel'))));
+ }
  if(state.role==='rider'&&t.status==='completed'&&!t.rating){
   const select=make('select','field');select.setAttribute('aria-label','تقييم السائق');
   for(let i=5;i>=1;i--){const op=make('option','',i+' / 5');op.value=i;select.append(op);}
@@ -235,6 +261,7 @@ function renderDesk(){
  const isDriver=state.role==='driver';
  sheet.append(heading(isDriver?'طلبات المشاوير':'لوحة الإدارة',isDriver?'حساب سائق تجريبي':'حساب إدارة تجريبي'),
   button('تحديث المشاوير','light',async()=>{await refresh();render();}));
+ if(connected&&!isDriver)sheet.append(button('طلبات السائقين','big accent',openDriverReview));
  if(!state.rides.length)sheet.append(make('p','empty','مفيش مشاوير دلوقتي.'));
  for(const t of state.rides.slice(0,15))sheet.append(details(t));
 }
@@ -243,9 +270,140 @@ async function switchRole(role){
  state.role=role;state.profile=who;state.screen='home';state.quotes={};state.activeId=null;
  await refresh();render();
 }
+let poll;
+async function login(token){
+ if(state.busy)return;state.busy=true;
+ try{
+  state.token=token.trim();
+  const account=await request('/me');
+  if(account.role!==connected.role)throw Error('المفتاح ده لدور تاني. استخدم مفتاح '+roleName[connected.role]+'.');
+  state.profile=account;
+  await refresh();
+  sessionStorage.setItem('abk.pilot.session',state.token);
+  open('home');
+  clearInterval(poll);
+  poll=setInterval(async()=>{
+   if(document.visibilityState!=='visible'||state.busy||!state.profile)return;
+   try{
+    const before=JSON.stringify(state.rides);
+    await refresh();
+    if(before!==JSON.stringify(state.rides)&&!document.activeElement.matches('input,select')&&['home','track','history'].includes(state.screen))render();
+   }catch{}
+  },5000);
+ }catch(e){state.token='';state.profile=null;sessionStorage.removeItem('abk.pilot.session');throw e;}
+ finally{state.busy=false;}
+}
+const docLabels={record:'الفيش الجنائي',license:'صورة الرخصة',identity:'صورة البطاقة'};
+function encodeFile(file){
+ if(!file||file.size>450*1024||!['image/jpeg','image/png'].includes(file.type))throw Error('اختار صورة JPG أو PNG أقل من ٤٥٠ كيلوبايت لكل مستند.');
+ return file.arrayBuffer().then(buf=>{
+  const bytes=new Uint8Array(buf);let str='';
+  for(let i=0;i<bytes.length;i+=8192)str+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  return btoa(str);
+ });
+}
+function renderLogin(){
+ const rider=connected.role==='rider', driver=connected.role==='driver';
+ const useKey=connected.role==='admin'||state.loginMode==='key';
+ if(useKey){
+  const input=make('input','field');input.type='password';input.autocomplete='off';input.placeholder='مفتاح حساب '+roleName[state.role];input.setAttribute('aria-label','مفتاح حساب التجربة');
+  const submit=button('دخول','big accent',()=>submitForm());
+  const form=make('form','stack');
+  const submitForm=async()=>{
+   if(!input.value.trim())throw Error('اكتب مفتاح حساب التجربة.');
+   submit.disabled=true;submit.textContent='جاري الدخول…';
+   try{await login(input.value);}finally{submit.disabled=false;submit.textContent='دخول';}
+  };
+  form.onsubmit=e=>{e.preventDefault();if(!submit.disabled)submitForm().catch(err=>toast(err.message));};
+  form.append(input,submit);
+  if(rider||driver)form.append(button('الدخول باسم المستخدم','light',()=>{state.loginMode='password';render();}));
+  sheet.append(heading('مشوار '+roleName[state.role],'تجربة خاصة · مغاغة'),form,make('p','footerNote','مفيش حجز أو دفع حقيقي.'));
+  return;
+ }
+ const registering=state.loginMode==='register';
+ const attachments={};
+ const fields=make('form','stack');
+ function field(label,placeholder,kind,autofill,limit){
+  const l=make('label','authField',label), i=make('input','field');
+  i.type=kind;i.placeholder=placeholder;i.autocomplete=autofill;i.maxLength=limit;
+  i.required=true;i.spellcheck=false;l.append(i);fields.append(l);return i;
+ }
+ const name=registering?field('اسم العرض','الاسم اللي هيظهر في حسابك','text','nickname',50):null;
+ const user=field('اسم المستخدم','حروف إنجليزية أو أرقام','text','username',30);
+ user.dir='ltr';user.autocapitalize='none';
+ const pass=field('كلمة المرور','١٠ حروف على الأقل','password',registering?'new-password':'current-password',128);
+ let samples;
+ if(registering&&driver){
+  fields.append(make('p','muted','ارفع صور وهمية للتجربة فقط. ما ترفعش بطاقة أو رخصة أو فيش حقيقي.'));
+  for(const [kind,word] of Object.entries(docLabels)){
+   const l=make('label','authField',word),i=make('input','field');i.type='file';i.accept='image/jpeg,image/png';i.required=true;l.append(i);fields.append(l);attachments[kind]=i;
+  }
+  const label=make('label','authField','الصور وهمية ومش فيها بيانات شخصية');samples=make('input');samples.type='checkbox';samples.required=true;label.prepend(samples);fields.append(label);
+ }
+ const submit=make('button','big accent',registering?(driver?'إرسال الطلب للمراجعة':'إنشاء الحساب'):'دخول');submit.type='submit';fields.append(submit);
+ fields.onsubmit=async e=>{
+  e.preventDefault();if(submit.disabled)return;
+  submit.disabled=true;const label=submit.textContent;submit.textContent='جاري الاتصال…';
+  try{
+   const username=user.value.trim();
+   if(!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{2,29}$/.test(username))throw Error('اسم المستخدم من ٣ لـ٣٠ حرف إنجليزي أو رقم.');
+   if(pass.value.length<10)throw Error('اكتب كلمة مرور من ١٠ حروف على الأقل.');
+   if(registering&&name.value.trim().length<2)throw Error('اكتب اسم عرض من حرفين على الأقل.');
+   const payload={username,password:pass.value,...(registering?{name:name.value.trim()}:{})};
+   if(registering&&driver){
+    payload.sampleOnly=samples.checked;
+    payload.documents=await Promise.all(Object.entries(attachments).map(async([kind,input])=>({kind,data:await encodeFile(input.files[0])})));
+   }
+   const out=await request('/auth/'+(registering?(driver?'driver-register':'register'):'login'),payload);
+   if(out.status==='pending'){state.loginMode='password';render();toast('تم إرسال الطلب. حساب السائق هيتفعّل بعد موافقة الإدارة.');}
+   else await login(out.token);
+  }catch(e){toast(e.message);}finally{submit.disabled=false;submit.textContent=label;}
+ };
+ const alt=button(registering?'عندي حساب':'إنشاء حساب','light',()=>{state.loginMode=registering?'password':'register';render();});
+ sheet.append(heading(registering?(driver?'طلب انضمام كسائق':'إنشاء حساب عميل'):(driver?'مشوار السائق':'مشوار العميل'),'تجربة خاصة · مغاغة'),fields,box('stack authAlt',alt));
+ if(!registering)sheet.append(button('عندي مفتاح تجريبي','authLink',()=>{state.loginMode='key';render();}));
+ sheet.append(make('p','footerNote',registering&&driver?'التشغيل بعد موافقة الإدارة.':registering?'استخدم اسم وكلمة مرور للتجربة فقط. مش محتاج رقم تليفون.':'مفيش حجز أو دفع حقيقي.'));
+}
+async function openDriverReview(){
+ state.driverRequests=await request('/driver-review');
+ open('driverReview');
+}
+function renderDriverReview(){
+ sheet.append(heading('طلبات السائقين','لوحة الإدارة · مستندات تجريبية',()=>open('home')));
+ if(!state.driverRequests.length)sheet.append(make('p','empty','مفيش طلبات تسجيل سائقين.'));
+ const status={pending:'تحت المراجعة',approved:'تم القبول',rejected:'تم الرفض',expired:'انتهت المهلة'};
+ for(const item of state.driverRequests){
+  const card=box('tripCard',box('row apart',make('strong','',item.name),make('small','tag',status[item.status]||'غير معروف')),make('p','muted','اسم المستخدم: '+item.username));
+  if(item.status==='pending'){
+   const preview=box('stack'),reviewed=new Set();
+   const approve=button('الموافقة على السائق','big accent',()=>decide('approved'));approve.disabled=true;
+   const decide=decision=>confirmAction(decision==='approved'?'تفعّل حساب السائق؟':'ترفض طلب السائق؟',async()=>{
+    await request('/driver-review/'+item.id,{decision});await openDriverReview();
+   });
+   for(const [kind,title] of Object.entries(docLabels)){
+    card.append(button('عرض '+title,'light',async()=>{
+     const doc=await request('/driver-review/'+item.id+'/'+kind);
+     if(!['image/png','image/jpeg'].includes(doc.mime))throw Error('صيغة الصورة غير صالحة.');
+     const img=make('img','reviewImage');img.alt=title;
+     img.onload=()=>{reviewed.add(kind);approve.disabled=reviewed.size!==3;};
+     img.onerror=()=>toast('الصورة ما اتفتحتش.');
+     img.src='data:'+doc.mime+';base64,'+doc.data;
+     preview.replaceChildren(img);
+    }));
+   }
+   card.append(preview,box('controls',approve,button('رفض الطلب','danger',()=>decide('rejected'))));
+  }
+  sheet.append(card);
+ }
+}
 function renderProfile(){
  sheet.append(heading('حسابي','مشوار · مغاغة'),box('row line',iconBox('user'),box('',make('strong','',state.profile?.name||'حساب التجربة'),make('small','muted',roleName[state.role]))),
   make('p','muted','بدّل الدور عشان تجرب نفس الرحلة على الجهاز ده.'));
+ if(connected){
+  sheet.append(button('تسجيل الخروج','light',async()=>{if(state.role==='rider')try{await request('/auth/logout',{});}catch{} state.token='';state.profile=null;state.rides=[];sessionStorage.removeItem('abk.pilot.session');clearInterval(poll);open('login');}),
+    make('p','muted','الحساب ده مخصص لـ '+roleName[state.role]+'. الواجهة والخريطة بتتحدّث من داخل التطبيق.'));
+  return;
+ }
  const list=box('roleList');
  for(const r of Object.keys(roleName))list.append(button(r===state.role?roleName[r]+' · الحساب الحالي':'التبديل إلى '+roleName[r],r===state.role?'big accent':'light',()=>switchRole(r)));
  sheet.append(make('p','muted','مشوار بيتحقق من تحديثات الخريطة والواجهة لما تفتحه ومعاك إنترنت.'));
@@ -254,9 +412,10 @@ function renderProfile(){
 function render(){
  shell.dataset.view=state.screen;
  sheet.replaceChildren();
- const screen=state.screen,views={home:renderHome,search:renderSearch,pick:renderPick,options:renderOptions,track:renderTrack,history:renderHistory,profile:renderProfile};
+ const screen=state.screen,views={driverReview:renderDriverReview,login:renderLogin,home:renderHome,search:renderSearch,pick:renderPick,options:renderOptions,track:renderTrack,history:renderHistory,profile:renderProfile};
  views[screen]();
  nav.replaceChildren();
+ if(connected&&screen==='login')return drawMap();
  for(const [view,label,key] of [['home','الرئيسية','home'],['history','مشاويري','activity'],['profile','حسابي','user']]){
   const b=button('','',()=>open(view));b.append(box('ico',icon(key)),make('span','',label));
   if(view===screen||view==='home'&&['search','pick','options','track'].includes(screen))b.setAttribute('aria-current','page');
@@ -265,7 +424,11 @@ function render(){
  $('profile').textContent=state.role==='driver'?'س':state.role==='admin'?'إ':'ح';
  drawMap();
 }
-$('profile').onclick=()=>open('profile');
+$('profile').onclick=()=>{if(!connected||state.profile)open('profile');};
+if(connected)$('profile').setAttribute('aria-label','حساب '+roleName[state.role]);
 window.addEventListener('resize',drawMap);
 render();
-switchRole('rider').catch(e=>toast('مش قادر أفتح التجربة: '+e.message));
+if(connected){
+ const token=sessionStorage.getItem('abk.pilot.session');
+ if(token)login(token).catch(e=>toast(e.message));
+}else switchRole('rider').catch(e=>toast('مش قادر أفتح التجربة: '+e.message));

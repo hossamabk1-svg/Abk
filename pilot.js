@@ -15,7 +15,7 @@ const near = (a,b) => {
     Math.cos(a.lat*d)*Math.cos(b.lat*d)*Math.sin((a.lng-b.lng)*d/2)**2;
   return 12742*Math.asin(Math.min(1,Math.sqrt(f)));
 };
-function createPilot({file, users, router, fixture=false, clock=Date.now, hash=sha}) {
+function createPilot({file, users, router, fixture=false, clock=Date.now, hash=sha, enableCustomerAuth=false}) {
   const auth = new Map();
   const byId = new Map();
   for (const u of users) {
@@ -37,6 +37,7 @@ function createPilot({file, users, router, fixture=false, clock=Date.now, hash=s
   db.exec(`PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS pilot_quotes(id TEXT PRIMARY KEY, owner TEXT NOT NULL, data TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS pilot_rides(id TEXT PRIMARY KEY, owner TEXT NOT NULL, request_key TEXT NOT NULL, quote_id TEXT NOT NULL UNIQUE, data TEXT NOT NULL, UNIQUE(owner,request_key));`);
+  const customers=enableCustomerAuth?require('./customer-auth').customerAuth(db,{clock}):null;
   const read = id => {
     const row=db.prepare('SELECT data FROM pilot_rides WHERE id=?').get(id);
     if (!row) throw err(404,'الرحلة مش موجودة');
@@ -84,9 +85,22 @@ function createPilot({file, users, router, fixture=false, clock=Date.now, hash=s
   };
   async function handle(req, pathname, body, config) {
     const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{24,256})$/)?.[1];
-    const u=token && auth.get(hash(token));
-    if(!u) throw err(401,'مفتاح حساب الاختبار غير صالح');
     const method=req.method;
+    if(customers&&method==='POST'&&['/api/pilot/auth/register','/api/pilot/auth/driver-register','/api/pilot/auth/login'].includes(pathname)){
+      const action=pathname.split('/').at(-1);
+      return [action==='login'?200:201,await customers.action(action,await body(req))];
+    }
+    const u=token && (auth.get(hash(token))||customers?.verify(token));
+    if(!u) throw err(401,'جلسة الدخول أو مفتاح حساب الاختبار غير صالح');
+    if(customers&&method==='POST'&&pathname==='/api/pilot/auth/logout'){customers.logout(token);return [200,{ok:true}];}
+    if(customers&&pathname.startsWith('/api/pilot/driver-review')){
+      requireRole(u,'admin');
+      if(method==='GET'&&pathname==='/api/pilot/driver-review')return [200,customers.reviewList()];
+      const route=pathname.match(/^\/api\/pilot\/driver-review\/(driver-[a-f0-9-]{36})(?:\/(record|license|identity))?$/);
+      if(route&&method==='GET'&&route[2])return [200,customers.readDocument(route[1],route[2])];
+      if(route&&method==='POST'&&!route[2])return [200,customers.decide(route[1],(await body(req)).decision)];
+      throw err(404,'الطلب مش موجود');
+    }
     const now=clock();
     const url=new URL(req.url,'http://localhost');
     if (method==='GET'&&pathname==='/api/pilot/me') return [200,{...u,fixture}];
