@@ -41,3 +41,10 @@ svg{vertical-align:middle}h1,h2,p{margin:0}h1{font-size:clamp(22px,6vw,29px);fon
 .quick>.place{flex:1;min-height:42px;border:0}.quick>.light{width:auto;display:flex;align-items:center;gap:5px;padding:6px 9px;font-size:12px;min-height:38px;white-space:nowrap}
 .filterRow{margin:8px 0}.filter{background:#f0f3ed;padding:6px 12px;border-radius:20px;font-weight:800;color:#29352a}.filter[aria-pressed=true]{background:var(--lime)}
 .villageMarker{pointer-events:none!important}.villageLabel{position:absolute;white-space:nowrap;transform:translate(-50%,-50%);font-size:10px;color:#3d5440;font-weight:700;text-shadow:0 0 3px white,0 0 5px white}
+
+.authField{display:grid;gap:4px;font-size:12px;font-weight:750}.authField .field{font-size:15px;font-weight:500}
+.authAlt{margin-top:8px}.authLink{display:block;margin:4px auto;background:none;color:#374630;text-decoration:underline;padding:5px 12px;font-size:12px}
+
+.reviewImage{max-width:100%;max-height:310px;object-fit:contain;border-radius:10px;margin:8px auto}.tripCard>.light{margin-top:5px}
+
+.confirmOverlay{position:absolute;inset:0;z-index:8;display:grid;place-items:center;background:#10181280;padding:20px}.confirmPanel{background:white;max-width:400px;width:100%;padding:18px;border-radius:18px;box-shadow:0 12px 40px #0004}.confirmPanel h2{margin-bottom:14px}

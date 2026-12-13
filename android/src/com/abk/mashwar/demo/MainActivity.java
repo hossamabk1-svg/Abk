@@ -1,6 +1,8 @@
 package com.abk.mashwar.demo;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.content.ActivityNotFoundException;
 import android.os.Bundle;
 import android.net.Uri;
 import android.util.AtomicFile;
@@ -14,12 +16,27 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 
 public final class MainActivity extends Activity {
+    private static final int PICK_SAMPLE=719;
+    private ValueCallback<Uri[]> picker;
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=PICK_SAMPLE||picker==null)return;
+        ValueCallback<Uri[]> callback=picker;picker=null;
+        Uri u=result==RESULT_OK&&data!=null?data.getData():null;
+        callback.onReceiveValue(u!=null&&"content".equals(u.getScheme())?new Uri[]{u}:null);
+    }
+    @Override protected void onDestroy(){
+        if(picker!=null){picker.onReceiveValue(null);picker=null;}
+        super.onDestroy();
+    }
     private static final String HOST = "appassets.androidplatform.net";
     private static final String HOME = "https://" + HOST + "/index.html";
     private static final String POLICY = "default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
@@ -84,10 +101,24 @@ public final class MainActivity extends Activity {
         options.setJavaScriptEnabled(true);
         options.setDomStorageEnabled(true);
         options.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        options.setAllowContentAccess(false);
+        options.setAllowContentAccess("driver".equals(role));
         options.setAllowFileAccess(false);
         options.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         options.setGeolocationEnabled(false);
+        if("driver".equals(role))view.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onShowFileChooser(WebView web,ValueCallback<Uri[]> cb,FileChooserParams params){
+                if(!HOME.equals(web.getUrl()))return false;
+                if(picker!=null)picker.onReceiveValue(null);
+                picker=cb;
+                Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                pick.addCategory(Intent.CATEGORY_OPENABLE);
+                pick.setType("image/*");
+                pick.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/jpeg","image/png"});
+                try{startActivityForResult(pick,PICK_SAMPLE);}
+                catch(ActivityNotFoundException e){picker=null;cb.onReceiveValue(null);}
+                return true;
+            }
+        });
         view.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView web, WebResourceRequest req) {
                 return !HOME.equals(req.getUrl().toString()) || !req.isForMainFrame();

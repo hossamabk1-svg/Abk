@@ -61,10 +61,10 @@ const testOrigin=async()=>{
   await ride();
   await see(a,'بندور على سائق');await btn(d,'اقبل المشوار').click();
   await see(r,'السائق في الطريق ليك');await btn(d,'وصلت للراكب').click();await see(d,'السائق وصل');
-  d.once('dialog',x=>x.accept());await btn(d,'إلغاء المشوار').click();
+  await btn(d,'إلغاء المشوار').click();await btn(d,'تأكيد').click();
   await Promise.all([see(r,'المشوار اتلغى'),see(a,'الإلغاء بواسطة: السائق')]);
   await ride();
-  r.once('dialog',x=>x.accept());await btn(r,'إلغاء المشوار').click();
+  await btn(r,'إلغاء المشوار').click();await btn(r,'تأكيد').click();
   await see(a,'الإلغاء بواسطة: العميل');
   await ride();
   await btn(d,'اقبل المشوار').click();
