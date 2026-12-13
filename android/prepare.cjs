@@ -1,0 +1,17 @@
+'use strict';
+const fs=require('node:fs'),p=require('node:path');
+const out=p.resolve(process.argv[2]||p.join(__dirname,'build','web'));
+const from=(...parts)=>p.join(__dirname,...parts);
+const read=(...parts)=>fs.readFileSync(from(...parts),'utf8');
+fs.mkdirSync(out,{recursive:true});
+const put=(file,data)=>fs.writeFileSync(p.join(out,file),data);
+const copy=(target,...source)=>fs.copyFileSync(from(...source),p.join(out,target));
+for(const filename of ['leaflet.js','leaflet.css'])copy(filename,'node_modules','leaflet','dist',filename);
+for(const filename of ['sql-wasm.js','sql-wasm.wasm'])copy(filename,'node_modules','sql.js','dist',filename);
+copy('leaflet-license.txt','node_modules','leaflet','LICENSE');
+copy('sql-js-license.txt','node_modules','sql.js','LICENSE');
+copy('osm-notice.txt','map','NOTICE.md');
+put('city-map.js','const CITY_MAP='+read('map','maghagha.json')+';');
+put('region-map.js','const REGION_ROADS='+require('node:zlib').gunzipSync(fs.readFileSync(from('map','region-roads.json.gz'))).toString('utf8')+';const VILLAGES='+read('map','villages.json')+';');
+put('demo-core.js',"const DEMO_CONFIG="+read('..','config.json')+';\n'+read('web','offline-demo.js').replace('PILOT_LOGIC',()=>read('..','pilot.js')));
+for(const filename of ['index.html','ride.css','ride.js'])copy(filename,'web',filename);

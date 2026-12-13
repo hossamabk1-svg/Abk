@@ -1,0 +1,1 @@
+{"name":"abk-mashwar-android-demo","version":"0.1.0","private":true,"dependencies":{"leaflet":"1.9.4","sql.js":"1.13.0"},"devDependencies":{"playwright-core":"1.51.1"}}

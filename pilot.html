@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ABK | تجربة الرحلة</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIINfQ3ynE1zR/9zB+Ua5hkuHL1f4ja1ouA=" crossorigin="">
+<style>
+:root{color-scheme:light;font-family:system-ui,sans-serif;color:#122e24;background:#f2f7f3}
+*{box-sizing:border-box}body{margin:0}main{width:min(100% - 2rem,840px);margin:auto;padding:24px 0 56px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.logo{font-weight:900;letter-spacing:2px;font-size:30px;color:#12523c} .chip{border-radius:40px;background:#e0f3e9;padding:6px 12px;font-size:13px}
+h1,h2,p{margin:0 0 14px} h1{font-size:clamp(21px,4.8vw,35px)} h2{font-size:20px} p{line-height:1.6}
+.card{background:white;border:1px solid #dae7de;border-radius:20px;padding:18px;margin:12px 0;box-shadow:0 7px 25px #194e2810}
+label{display:block;font-weight:700;margin-bottom:6px}input,select,button{font:inherit;border-radius:11px;padding:10px 12px}
+input,select{border:1px solid #aec7b8;width:100%;background:white;color:inherit;margin-bottom:10px}
+button{border:0;min-height:42px;background:#126142;color:white;cursor:pointer;font-weight:720}
+button:disabled{opacity:.48}button.secondary{background:#e0f1e6;color:#164e37}button.warn{background:#9b332f}
+.buttons{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0} #map,#tracking{height:clamp(235px,39vh,410px);border-radius:14px;margin:10px 0;background:#dcece2}
+small,.muted{color:#436054} #message{margin:10px 0;color:#8d332f;min-height:22px}
+.price{font-size:27px;font-weight:900}.steps{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0}
+.steps li{background:#eef5ef;padding:5px 8px;border-radius:6px;font-size:12px} .steps li.current{background:#17684a;color:white}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px} @media(max-width:450px){.grid{grid-template-columns:1fr}}
+[hidden]{display:none!important}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #63a483;outline-offset:2px}
+</style>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+</head><body><main>
+<header><span class="logo" dir="ltr">ABK</span><span class="chip">اختبار خاص · ممنوع الحجز الحقيقي</span></header>
+<h1>مشوارك من مغاغة</h1><p class="muted">رحلة اختبار للعميل والسائق والإدارة. استخدم بيانات اختبار بس.</p>
+<section id="sign" class="card"><form id="login"><label for="token">مفتاح حساب الاختبار</label><input id="token" type="password" autocomplete="off" required minlength="24" placeholder="مفتاح العميل أو السائق أو الإدارة"><button type="submit">دخول</button></form></section>
+<div id="message" role="status" aria-live="polite"></div>
+<section id="account" class="card" hidden><div class="buttons"><strong id="name"></strong><button class="secondary" id="out">خروج</button><button class="secondary" id="refresh">تحديث الرحلات</button></div></section>
+<section id="rider" class="card" hidden>
+<h2>احجز رحلة اختبار</h2>
+<div class="buttons"><button id="origin" class="secondary">الركوب من الخريطة</button><button id="destination" class="secondary">الوجهة من الخريطة</button><button id="locate" class="secondary">موقعي كنقطة ركوب</button></div>
+<div id="map" aria-label="خريطة نقطة الركوب والوجهة"></div><p id="mapStatus" class="muted">اختار نقطة الركوب أولاً.</p>
+<div class="grid"><div><label for="fromLabel">وصف مكان الركوب (اختياري)</label><input id="fromLabel" maxlength="120" placeholder="اسم معلم قريب"></div><div><label for="toLabel">وصف الوجهة (اختياري)</label><input id="toLabel" maxlength="120" placeholder="اسم معلم قريب"></div></div>
+<label for="service">نوع الرحلة</label><select id="service"><option value="car">سيارة</option><option value="moto">موتوسيكل (اختبار)</option><option value="travel">سفر</option><option value="delivery">توصيل</option></select>
+<button id="quote">احسب السعر</button> <button id="confirm" hidden>أكد الطلب التجريبي</button>
+<div id="quoted" aria-live="polite"></div>
+</section>
+<section id="rides" class="card" hidden><h2 id="head"></h2><div id="tripList"></div><div id="tracking" aria-label="آخر موقع للسائق" hidden></div></section>
+</main><script>
+'use strict';
+const el=id=>document.getElementById(id);
+const statusText={requested:'في انتظار سائق',accepted:'السائق قبِل',arrived:'السائق وصل',active:'في الطريق',completed:'اتنهت',cancelled:'اتلغت'};
+const roles={rider:'العميل',driver:'السائق',admin:'الإدارة'};
+const state={token:'',me:null,pick:'from',from:null,to:null,quote:null,key:null,map:null,marks:{},poll:null,gps:null,trackMap:null,track:null,loading:false,lastGps:0};
+const say=(s='')=>el('message').textContent=s;
+const mk=(tag,s,cls)=>{const n=document.createElement(tag);if(s!=null)n.textContent=s;if(cls)n.className=cls;return n;};
+const action=(s,f,cls)=>{const b=mk('button',s,cls);b.type='button';b.onclick=()=>run(f,b);return b;};
+async function run(f,b){if(b?.disabled)return; if(b)b.disabled=true;try{say();await f();}catch(e){say(e.message);}finally{if(b)b.disabled=false;}}
+async function request(path,data) {
+  let r;try{r=await fetch('/api/pilot'+path,{method:data?'POST':'GET',headers:{Authorization:'Bearer '+state.token,...(data?{'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined,signal:AbortSignal.timeout(11000)});}
+  catch{throw Error('الاتصال وقف. جرّب تاني لما الشبكة ترجع.');}
+  const j=await r.json();if(!r.ok)throw Error(j.error||'الطلب ما تمش');return j;
+}
+const actions={from:'الركوب',to:'الوجهة'};
+function initMap(id) {return L.map(id).setView([28.642,30.852],13);}
+function layer(m) {L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(m);}
+function invalidate(){state.quote=null;state.key=null;el('confirm').hidden=true;el('quoted').replaceChildren();}
+function pick(which,p){
+  state[which]={lat:p.lat,lng:p.lng};
+  if(state.map){
+    if(state.marks[which])state.marks[which].remove();
+    state.marks[which]=L.circleMarker([p.lat,p.lng],{radius:9,color:which==='from'?'#14654a':'#9b332f',fillOpacity:.9}).addTo(state.map).bindTooltip(actions[which]);
+  }
+  state.pick=which==='from'?'to':'from';invalidate();
+  el('mapStatus').textContent=state.from&&state.to?'النقطتين اتحددوا. احسب السعر.':'تم تحديد '+actions[which]+'؛ اختار '+actions[state.pick]+'.';
+}
+function home(){
+  el('sign').hidden=true;el('account').hidden=false;el('rides').hidden=false;
+  el('name').textContent=state.me.name+' · '+roles[state.me.role]+(state.me.fixture?' · محاكاة المسافة والوقت':'');
+  el('head').textContent=state.me.role==='driver'?'طلبات السائق':state.me.role==='admin'?'لوحة متابعة الرحلات':'رحلاتي';
+  el('rider').hidden=state.me.role!=='rider';
+  if(state.me.role==='rider'&&window.L&&!state.map){state.map=initMap('map');layer(state.map);state.map.on('click',e=>pick(state.pick,e.latlng));}
+  if(state.me.role==='rider'&&!window.L)say('الخريطة ما اتحمّلتش. أعد تحميل الصفحة.');
+  clearInterval(state.poll);state.poll=setInterval(()=>{if(document.visibilityState==='visible')refresh().catch(e=>say(e.message));},5000);
+}
+el('login').onsubmit=e=>{e.preventDefault();run(async()=>{state.token=el('token').value.trim();try{state.me=await request('/me');}catch(e){state.token='';throw e;}el('token').value='';home();await refresh();},e.submitter);};
+el('out').onclick=()=>location.reload();
+for(const [id,k] of [['origin','from'],['destination','to']])el(id).onclick=()=>{state.pick=k;el('mapStatus').textContent='اضغط على الخريطة لتحديد '+actions[k]+'.';};
+el('locate').onclick=()=>run(async()=>{
+  if(!navigator.geolocation)throw Error('الموقع غير متاح.');
+  const pos=await new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(ok,()=>no(Error('ما قدرتش أوصل للموقع. حدده على الخريطة.')),{timeout:9000,maximumAge:15000,enableHighAccuracy:true}));
+  const p={lat:pos.coords.latitude,lng:pos.coords.longitude};state.map?.setView([p.lat,p.lng],15);pick('from',p);
+},el('locate'));
+for(const id of ['service','fromLabel','toLabel'])el(id).onchange=invalidate;
+el('quote').onclick=()=>run(async()=>{
+  if(!state.from||!state.to)throw Error('حدد نقطة الركوب والوجهة الأول.');
+  invalidate();
+  const q=await request('/quotes',{from:{...state.from,label:el('fromLabel').value},to:{...state.to,label:el('toLabel').value},service:el('service').value});
+  state.quote=q;state.key=crypto.randomUUID();el('confirm').hidden=false;
+  el('quoted').replaceChildren(mk('p',q.price+' ج.م','price'),mk('p',q.km+' كم · '+q.minutes+' دقيقة · '+(q.routeSource==='road'?'تقدير حسب الطريق':'محاكاة فقط، مش مسار فعلي')));
+},el('quote'));
+el('confirm').onclick=()=>run(async()=>{
+  if(!state.quote)return;
+  await request('/rides',{quoteId:state.quote.id,key:state.key});
+  invalidate();await refresh();
+},el('confirm'));
+el('refresh').onclick=()=>run(refresh,el('refresh'));
+function go(t,a,pin){return request('/rides/'+t.id+'/action',{action:a,pin}).then(refresh);}
+function track(t,b) {
+  if(!navigator.geolocation)throw Error('الموقع غير متاح.');
+  if(state.gps!=null){navigator.geolocation.clearWatch(state.gps);state.gps=null;b.textContent='شارك موقع السائق';return;}
+  b.textContent='أوقف مشاركة الموقع';
+  state.gps=navigator.geolocation.watchPosition(async p=>{
+    const now=Date.now();if(now-state.lastGps<4000)return;state.lastGps=now;
+    try{await request('/rides/'+t.id+'/location',{lat:p.coords.latitude,lng:p.coords.longitude});}
+    catch(e){say(e.message);}
+  },()=>say('إذن الموقع غير متاح. جرّب من إعدادات المتصفح.'),{enableHighAccuracy:true,maximumAge:3000,timeout:10000});
+}
+let renderKey='';
+async function refresh(){
+  if(state.loading||!state.me)return;state.loading=true;
+  try{
+    const trips=await request('/rides');
+    const key=JSON.stringify(trips);
+    if(key===renderKey)return;renderKey=key;
+    const role=state.me.role,wrap=el('tripList'), gpsRide=trips.find(t=>t.driverId===state.me.id&&['accepted','arrived','active'].includes(t.status));
+    if(state.gps!=null&&!gpsRide){navigator.geolocation.clearWatch(state.gps);state.gps=null;}
+    wrap.replaceChildren();
+    if(!trips.length)wrap.append(mk('p','مفيش رحلات دلوقتي.','muted'));
+    for(const t of trips.slice(0,35)){
+      const box=mk('article',null,'card');
+      box.append(mk('h2',statusText[t.status]),mk('p',t.serviceName+' · '+t.price+' ج.م · '+t.km+' كم'));
+      if(t.from.label||t.to.label)box.append(mk('p',(t.from.label||'نقطة الركوب')+' ← '+(t.to.label||'الوجهة')));
+      if(t.driverName&&role!=='driver')box.append(mk('p','السائق: '+t.driverName));
+      if(t.pin)box.append(mk('p','رمز بدء الرحلة: '+t.pin));
+      if(t.location)box.append(mk('small','آخر تحديث لموقع السائق: '+new Date(t.location.at).toLocaleTimeString('ar-EG')));
+      const bar=mk('div',null,'buttons');
+      if(role==='driver'&&t.status==='requested')bar.append(action('اقبل الرحلة',()=>go(t,'accept')));
+      if(role==='driver'&&t.driverId===state.me.id){
+        if(t.status==='accepted')bar.append(action('وصلت للراكب',()=>go(t,'arrive')));
+        if(t.status==='arrived'){
+          const pin=mk('input');pin.inputMode='numeric';pin.maxLength=4;pin.placeholder='رمز الراكب';pin.setAttribute('aria-label','رمز الراكب');
+          box.append(pin);bar.append(action('ابدأ الرحلة',()=>go(t,'start',pin.value.trim())));
+        }
+        if(t.status==='active')bar.append(action('أنهِ الرحلة',()=>go(t,'complete')));
+        if(gpsRide?.id===t.id){const g=action(state.gps==null?'شارك موقع السائق':'أوقف مشاركة الموقع',()=>track(t,g),'secondary');bar.append(g);}
+      }
+      if((role==='rider'||role==='admin')&&['requested','accepted','arrived'].includes(t.status))bar.append(action('إلغاء رحلة الاختبار',()=>go(t,'cancel'),'warn'));
+      if(t.receipt)box.append(mk('p','إيصال نقدي: '+t.receipt.paidInCash+' ج.م · '+t.receipt.number.slice(0,8)));
+      if(role==='rider'&&t.status==='completed'&&!t.rating){
+        const s=mk('select');s.setAttribute('aria-label','تقييم السائق');
+        for(let i=5;i>=1;i--){const o=mk('option',i+' / 5');o.value=i;s.append(o);}
+        box.append(s);bar.append(action('احفظ التقييم',()=>request('/rides/'+t.id+'/rating',{stars:Number(s.value)}).then(refresh)));
+      }
+      if(t.rating)box.append(mk('p','التقييم: '+t.rating+'/5'));
+      box.append(bar);wrap.append(box);
+    }
+    const l=trips.find(t=>t.location && role!=='driver');
+    el('tracking').hidden=!l||!window.L;
+    if(l&&window.L){
+      if(!state.trackMap){state.trackMap=initMap('tracking');layer(state.trackMap);}
+      const xy=[l.location.lat,l.location.lng];
+      state.trackMap.invalidateSize();state.trackMap.setView(xy,14);
+      if(state.track)state.track.setLatLng(xy);else state.track=L.circleMarker(xy,{radius:11,color:'#14593e',fillOpacity:.9}).addTo(state.trackMap);
+    }
+  }finally{state.loading=false;}
+}
+</script></body></html>
