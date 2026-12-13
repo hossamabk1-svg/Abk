@@ -9,9 +9,9 @@ ROLE="${ABK_ROLE:-offline}"
 HOST="${ABK_HOST:-}"
 case "$ROLE" in
   offline) LABEL="مشوار · تجربة"; SUFFIX="Demo";;
-  rider) LABEL="مشوار العميل"; SUFFIX="Rider";;
-  driver) LABEL="مشوار السائق"; SUFFIX="Driver";;
-  admin) LABEL="مشوار الإدارة"; SUFFIX="Admin";;
+  rider) LABEL="Mashwar Rider"; SUFFIX="Rider";;
+  driver) LABEL="Mashwar Driver"; SUFFIX="Driver";;
+  admin) LABEL="Mashwar Admin"; SUFFIX="Admin";;
   *) echo "Invalid ABK_ROLE" >&2; exit 1;;
 esac
 OUT="$PWD/build"
@@ -27,7 +27,7 @@ if [[ "$ROLE" == offline ]]; then
   cp AndroidManifest.xml "$OUT/AndroidManifest.xml"
 else
   printf '%s\n%s\n' "$ROLE" "$HOST" >"$OUT/assets/connected.txt"
-  sed -e "s/package=\"com.abk.mashwar.demo\"/package=\"com.abk.mashwar.$ROLE\"/" -e "s/android:label=\"مشوار · تجربة\"/android:label=\"$LABEL\"/" AndroidManifest.xml >"$OUT/AndroidManifest.xml"
+  sed -e "s/package=\"com.abk.mashwar.demo\"/package=\"com.abk.mashwar.$ROLE\"/" -e "s/android:label=\"مشوار · تجربة\"/android:label=\"$LABEL\"/" -e "s|android:icon=\"@drawable/ic_mashwar\"|android:icon=\"@mipmap/ic_mashwar_$ROLE\" android:roundIcon=\"@mipmap/ic_mashwar_$ROLE\"|" AndroidManifest.xml >"$OUT/AndroidManifest.xml"
 fi
 "$TOOLS/aapt2" compile --dir res -o "$OUT/res/compiled.zip"
 "$TOOLS/aapt2" link -I "$JAR" --manifest "$OUT/AndroidManifest.xml" -A "$OUT/assets" -o "$OUT/base.apk" "$OUT/res/compiled.zip"

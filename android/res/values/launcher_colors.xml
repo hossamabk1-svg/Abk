@@ -1,0 +1,5 @@
+<resources>
+  <color name="mashwar_rider_background">#111E1A</color>
+  <color name="mashwar_driver_background">#111D27</color>
+  <color name="mashwar_admin_background">#191B2B</color>
+</resources>
