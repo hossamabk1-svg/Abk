@@ -1,0 +1,80 @@
+'use strict';
+const {chromium,devices}=require('playwright-core');
+const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
+const root=path.resolve(process.argv[2]||path.join(__dirname,'build','assets','web'));
+const mime={'.html':'text/html;charset=utf-8','.css':'text/css','.js':'application/javascript','.wasm':'application/wasm'};
+const csp="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+const server=http.createServer((req,res)=>{
+  const name=new URL(req.url,'http://localhost').pathname;
+  if(!/^\/[a-z0-9._-]+$/.test(name)){res.writeHead(404);return res.end();}
+  const filename=path.join(root,name);
+  if(!fs.existsSync(filename)){res.writeHead(404);return res.end();}
+  res.writeHead(200,{'Content-Type':mime[path.extname(name)]||'text/plain','Content-Security-Policy':csp,'X-Content-Type-Options':'nosniff'});
+  fs.createReadStream(filename).pipe(res);
+});
+(async()=>{
+  let browser;
+  try {
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const origin='http://127.0.0.1:'+server.address().port;
+    browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
+    const context=await browser.newContext({...devices['Galaxy S9+'],defaultBrowserType:undefined});
+    const page=await context.newPage();
+    const errors=[],external=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    page.on('request',r=>{if(!r.url().startsWith(origin)&&!r.url().startsWith('data:'))external.push(r.url());});
+    page.setDefaultTimeout(9000);
+    const visibility=(locator)=>locator.waitFor({state:'visible'});
+    const name=(n)=>page.getByRole('button',{name:n,exact:true});
+    const see=(t)=>visibility(page.getByText(t,{exact:typeof t==='string'}).first());
+    const switchRole=async r=>{
+      await name('بدّل الحساب').click();
+      await name(r).click();
+    };
+    await page.goto(origin+'/index.html');
+    await name('دخول كعميل').click();
+    await visibility(page.locator('#map'));
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await name('نقطة ركوب تجريبية').click();
+    await page.locator('#map').click({position:{x:185,y:70}});
+    await page.locator('#fromLabel').fill('مغاغة');
+    await page.locator('#toLabel').fill('الوجهة التجريبية');
+    await name('احسب السعر').click();
+    await see(/محاكاة فقط، مش مسار فعلي/);
+    await name('أكد الطلب التجريبي').click();
+    await see('في انتظار سائق');
+    const pin=(await page.getByText(/رمز بدء الرحلة:/).innerText()).match(/\d{4}/)[0];
+    await switchRole('دخول كسائق');
+    await name('اقبل الرحلة').click();
+    await see('السائق قبِل');
+    await name('جرّب تحديث موقع السائق').click();
+    await see(/آخر تحديث لموقع السائق/);
+    await name('وصلت للراكب').click();
+    await see('السائق وصل');
+    await page.getByRole('textbox',{name:'رمز الراكب'}).fill('0000');
+    await name('ابدأ الرحلة').click();
+    await see('رمز الركوب مش صحيح');
+    await page.getByRole('textbox',{name:'رمز الراكب'}).fill(pin);
+    await name('ابدأ الرحلة').click();
+    await see('في الطريق');
+    await name('أنهِ الرحلة').click();
+    await see(/إيصال نقدي:/);
+    await switchRole('دخول كعميل');
+    await name('احفظ التقييم').click();
+    await see('التقييم: 5/5');
+    await switchRole('دخول كإدارة');
+    await see('لوحة متابعة الرحلات');
+    await see('التقييم: 5/5');
+    await page.reload();
+    await name('دخول كعميل').click();
+    await see('التقييم: 5/5');
+    await name('بدّل الحساب').click();
+    page.once('dialog',d=>d.accept());
+    await name('امسح بيانات التجربة').click();
+    await name('دخول كعميل').click();
+    await see('مفيش رحلات دلوقتي.');
+    assert.deepEqual(errors,[]);
+    assert.deepEqual(external,[]);
+    console.log('PASS: mobile-size Chromium UI, map pin, price, rider/driver/admin flow, wrong/correct PIN, simulated location, receipt, rating, reload, reset, no external requests');
+  } finally {if(browser)await browser.close();server.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

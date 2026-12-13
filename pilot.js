@@ -15,15 +15,15 @@ const near = (a,b) => {
     Math.cos(a.lat*d)*Math.cos(b.lat*d)*Math.sin((a.lng-b.lng)*d/2)**2;
   return 12742*Math.asin(Math.min(1,Math.sqrt(f)));
 };
-function createPilot({file, users, router, fixture=false, clock=Date.now}) {
+function createPilot({file, users, router, fixture=false, clock=Date.now, hash=sha}) {
   const auth = new Map();
   const byId = new Map();
   for (const u of users) {
     if (!/^[a-z0-9_-]{1,40}$/i.test(u.id) || !['rider','driver','admin'].includes(u.role) ||
-      typeof u.token !== 'string' ||  !/^[A-Za-z0-9_-]{24,256}$/.test(u.token) || byId.has(u.id) || auth.has(sha(u.token)))
+      typeof u.token !== 'string' ||  !/^[A-Za-z0-9_-]{24,256}$/.test(u.token) || byId.has(u.id) || auth.has(hash(u.token)))
       throw Error('Invalid pilot account configuration');
     const info = {id:u.id,role:u.role,name:String(u.name||u.id).slice(0,60)};
-    byId.set(u.id,info); auth.set(sha(u.token),info);
+    byId.set(u.id,info); auth.set(hash(u.token),info);
   }
   if (!['rider','driver','admin'].every(role=>[...byId.values()].some(u=>u.role===role)))
     throw Error('Pilot requires a rider, driver and admin');
@@ -84,7 +84,7 @@ function createPilot({file, users, router, fixture=false, clock=Date.now}) {
   };
   async function handle(req, pathname, body, config) {
     const token=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{24,256})$/)?.[1];
-    const u=token && auth.get(sha(token));
+    const u=token && auth.get(hash(token));
     if(!u) throw err(401,'مفتاح حساب الاختبار غير صالح');
     const method=req.method;
     const now=clock();

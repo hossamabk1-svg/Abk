@@ -1,0 +1,44 @@
+name: Android offline demo
+on:
+  push:
+    paths:
+      - 'android/**'
+      - 'pilot.js'
+      - 'pilot.html'
+      - 'config.json'
+      - '.github/workflows/android-demo.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'pilot.js'
+      - 'pilot.html'
+      - 'config.json'
+      - '.github/workflows/android-demo.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: npm ci --prefix android --ignore-scripts --no-audit
+      - run: npm test
+      - run: bash android/build.sh
+      - name: Test the packaged interface
+        run: |
+          cd android
+          node node_modules/playwright-core/cli.js install --with-deps chromium --only-shell
+          CHROMIUM="$(find "$HOME/.cache/ms-playwright" -name headless_shell -type f -print -quit)" node smoke.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ABK-Mashwar-Demo
+          path: android/build/ABK-Mashwar-Demo.apk
+          if-no-files-found: error

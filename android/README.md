@@ -1,0 +1,20 @@
+# مشوار · نسخة أندرويد للتجربة
+التطبيق ده محاكاة محلية لمحرك الرحلة، مش خدمة حجز. مفهوش صلاحية إنترنت أو موقع. النقاط، الطريق، موقع السائق والسعر بيانات تدريبية. حسابات العميل والسائق والإدارة على نفس الجهاز؛ ما بتتزامنش مع أجهزة تانية. الرحلات تفضل محفوظة على الجهاز لحد مسح بيانات التجربة من الشاشة الرئيسية.
+
+1. ادخل كعميل، حدد النقطتين، احسب السعر، وأكد الرحلة. خُد رمز الركوب من تفاصيل الرحلة.
+2. بدّل للسائق، اقبل الرحلة، اضغط «وصلت للراكب»، واكتب الرمز. أنهِ الرحلة لعرض الإيصال التدريبي.
+3. ارجع للعميل لتقييم الرحلة، أو افتح الإدارة للمراجعة.
+
+## Build and test
+Use Node 22+, JDK 17+, Android SDK platform 35, build-tools 35.0.0, zip and a current Android System WebView. From the repo root:
+
+```sh
+npm ci --prefix android
+ANDROID_SDK_ROOT=/path/to/sdk bash android/build.sh
+CHROMIUM=/path/to/chromium node android/smoke.cjs
+npm test
+```
+
+The APK is saved in `android/build/ABK-Mashwar-Demo.apk`. The demo key is generated locally and is never a production release key. Keep the same local demo key to upgrade a matching installed APK in place.
+
+The Android WebView serves local assets under a restricted HTTPS origin. The demo reuses the pilot fare and trip state machine with an in-app SQLite database and synthetic accounts; production server authentication and database defaults are unchanged. The UI smoke test checks the packaged assets in a phone-sized Chromium viewport, not an Android runtime or a physical phone.
