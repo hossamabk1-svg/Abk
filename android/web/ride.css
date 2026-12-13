@@ -36,3 +36,8 @@ svg{vertical-align:middle}h1,h2,p{margin:0}h1{font-size:clamp(22px,6vw,29px);fon
 @media(prefers-reduced-motion:no-preference){#sheet{animation:sheet-in .17s ease-out}@keyframes sheet-in{from{opacity:.5;transform:translateY(8px)}}}
 
 #mapCredit{position:absolute;top:79px;inset-inline-start:13px;font-size:9px;padding:3px 5px;background:#ffffffde;border-radius:4px;color:#364637;pointer-events:none} .checkoutBar{position:sticky;bottom:0;padding-top:6px;background:white;box-shadow:0 -5px 12px #ffffffed} #shell[data-view="options"] #sheet{padding-bottom:8px}
+
+#mapCredit{top:63px;inset-inline-start:17px;font-size:9px} #mapLabel{top:72px;inset-inline-start:14px;inset-inline-end:auto}
+.quick>.place{flex:1;min-height:42px;border:0}.quick>.light{width:auto;display:flex;align-items:center;gap:5px;padding:6px 9px;font-size:12px;min-height:38px;white-space:nowrap}
+.filterRow{margin:8px 0}.filter{background:#f0f3ed;padding:6px 12px;border-radius:20px;font-weight:800;color:#29352a}.filter[aria-pressed=true]{background:var(--lime)}
+.villageMarker{pointer-events:none!important}.villageLabel{position:absolute;white-space:nowrap;transform:translate(-50%,-50%);font-size:10px;color:#3d5440;font-weight:700;text-shadow:0 0 3px white,0 0 5px white}
