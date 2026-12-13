@@ -168,7 +168,10 @@ function createPilot({file, users, router, fixture=false, clock=Date.now, hash=s
           }
           next='active';
         } else if(b.action==='complete'&&t.status==='active'&&u.id===t.driverId) next='completed';
-        else if(b.action==='cancel'&&['requested','accepted','arrived'].includes(t.status)&&(u.id===t.riderId||u.role==='admin')) next='cancelled';
+        else if(b.action==='cancel'&&['requested','accepted','arrived'].includes(t.status)&&
+          (u.id===t.riderId||u.role==='admin'||(u.role==='driver'&&t.driverId===u.id&&t.status!=='requested'))) {
+          t.cancellation={role:u.role,at:now}; next='cancelled';
+        }
         else throw err(409,'الخطوة دي مش متاحة دلوقتي');
         t.status=next; addEvent(t,next,now);
         if(['cancelled','completed'].includes(next)) delete t.location;

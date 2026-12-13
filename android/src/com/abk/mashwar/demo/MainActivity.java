@@ -29,6 +29,12 @@ public final class MainActivity extends Activity {
     private static boolean local(Uri url) {
         return "https".equals(url.getScheme()) && HOST.equals(url.getHost()) && url.getPort() == -1 && url.getUserInfo() == null;
     }
+    private static boolean allowedApi(Uri url, String host, String method) {
+        return host!=null && "https".equals(url.getScheme()) && host.equals(url.getHost())
+            && url.getPort()==-1 && url.getUserInfo()==null && url.getPath()!=null
+            && url.getPath().startsWith("/api/pilot/") &&
+            ("GET".equals(method)||"POST".equals(method)||"OPTIONS".equals(method));
+    }
     private final static Object UPDATE_LOCK=new Object();
     private void checkContent(AtomicFile cache, String key, long onScreenVersion){
         if(key==null)return;
@@ -66,6 +72,13 @@ public final class MainActivity extends Activity {
             }
         }catch(Exception ignored){}
         final ContentPack sessionPack=cached;
+        String[] settings=null;
+        try(InputStream in=getAssets().open("connected.txt")){
+            String[] values=new String(ContentPack.readBounded(in,256),StandardCharsets.US_ASCII).trim().split("\n");
+            if(values.length==2&&values[0].matches("rider|driver|admin")&&values[1].matches("[a-z0-9-]+[.]onrender[.]com"))settings=values;
+        }catch(IOException ignored){}
+        final String role=settings==null?null:settings[0], apiHost=settings==null?null:settings[1];
+        final String policy=apiHost==null?POLICY:POLICY.replace("connect-src 'self'","connect-src 'self' https://"+apiHost);
         WebView view = new WebView(this);
         WebSettings options = view.getSettings();
         options.setJavaScriptEnabled(true);
@@ -81,6 +94,7 @@ public final class MainActivity extends Activity {
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView web, WebResourceRequest req) {
                 Uri url = req.getUrl();
+                if(!req.isForMainFrame()&&allowedApi(url,apiHost,req.getMethod()))return null;
                 String path = url.getPath();
                 if (!local(url) || !"GET".equals(req.getMethod()) || path == null || !path.matches("/[a-z0-9._-]+")) return missing();
                 String mime = path.endsWith(".html") ? "text/html" :
@@ -90,10 +104,20 @@ public final class MainActivity extends Activity {
                 Map<String,String> headers = new HashMap<>();
                 headers.put("X-Content-Type-Options", "nosniff");
                 headers.put("Cache-Control", "no-store");
-                headers.put("Content-Security-Policy", POLICY);
+                headers.put("Content-Security-Policy", policy);
                 try {
+                    if("/app-config.js".equals(path)&&role!=null){
+                        String config="window.ABK_APP={role:'"+role+"',origin:'https://"+apiHost+"'};";
+                        return new WebResourceResponse(mime,"UTF-8",200,"OK",headers,new ByteArrayInputStream(config.getBytes(StandardCharsets.UTF_8)));
+                    }
                     byte[] downloaded=sessionPack==null?null:sessionPack.assets.get(path.substring(1));
                     InputStream input=downloaded==null?getAssets().open("web"+path):new ByteArrayInputStream(downloaded);
+                    if(role!=null&&"/index.html".equals(path)){
+                        String html;
+                        try(InputStream original=input){html=new String(ContentPack.readBounded(original,250000),StandardCharsets.UTF_8);}
+                        html=html.replace("</head>","<script src=\"/app-config.js\"></script></head>");
+                        input=new ByteArrayInputStream(html.getBytes(StandardCharsets.UTF_8));
+                    }
                     return new WebResourceResponse(mime,path.endsWith(".wasm")?null:"UTF-8",200,"OK",headers,input);
                 } catch (IOException e) {
                     return missing();

@@ -33,9 +33,21 @@ const vehicles=[
 const center=[28.6465,30.8432];
 const mappedPlaces=[...CITY_MAP.places,...VILLAGES.filter(v=>Number.isFinite(v[2]))];
 const seed={lat:28.646183,lng:30.840812,label:'وسط مغاغة'};
-const state={screen:'home',role:'rider',profile:null,from:{...seed},to:null,pick:'to',pending:null,pickLabel:'',query:'',villageOnly:false,searchFor:'to',quotes:{},service:'car',key:null,rides:[],activeId:null,busy:false};
+const connected=window.ABK_APP||null;
+const state={screen:connected?'login':'home',role:connected?.role||'rider',token:'',profile:null,from:{...seed},to:null,pick:'to',pending:null,pickLabel:'',query:'',villageOnly:false,searchFor:'to',quotes:{},service:'car',key:null,rides:[],activeId:null,busy:false};
 const money=n=>new Intl.NumberFormat('ar-EG').format(n)+' ج.م.';
-const request=(p,d)=>abkOfflineRequest(p,state.role,d);
+async function request(p,d){
+ if(!connected)return abkOfflineRequest(p,state.role,d);
+ let response;
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),18000);
+ try{
+   response=await fetch(connected.origin+'/api/pilot'+p,{method:d?'POST':'GET',headers:{Authorization:'Bearer '+state.token,...(d?{'Content-Type':'application/json'}:{})},body:d?JSON.stringify(d):undefined,signal:c.signal,credentials:'omit',redirect:'error',cache:'no-store'});
+ }catch(e){throw Error('السيرفر التجريبي مش متاح دلوقتي. اتأكد من الإنترنت وجرب تاني.');}
+ finally{clearTimeout(timer);}
+ let body;try{body=await response.json();}catch{throw Error('السيرفر التجريبي لسه بيبدأ. جرّب تاني.');}
+ if(!response.ok)throw Error(body.error||'الطلب ما تمش');
+ return body;
+}
 let noticeTimer;
 function toast(msg){clearTimeout(noticeTimer);$('notice').textContent=msg;$('notice').hidden=false;noticeTimer=setTimeout(()=>$('notice').hidden=true,3800);}
 const map=L.map('map',{zoomControl:false,attributionControl:true,minZoom:10,maxZoom:19,maxBounds:[[28.54,30.60],[28.76,30.95]],maxBoundsViscosity:.8,preferCanvas:true}).setView(center,15);
@@ -208,7 +220,11 @@ function details(t){
   if(t.status==='active')controls.append(button('إنهاء المشوار','big',()=>act(t,'complete')));
   if(['accepted','arrived','active'].includes(t.status))controls.append(button('تحديث موقع السائق التجريبي','light',()=>position(t)));
  }
- if(['rider','admin'].includes(state.role)&&order.slice(0,3).includes(t.status))controls.append(button('إلغاء المشوار','danger',()=>{if(confirm('تلغي المشوار التجريبي ده؟'))return act(t,'cancel');}));
+ if(t.cancellation)card.append(make('p','muted','الإلغاء بواسطة: '+roleName[t.cancellation.role]));
+ if(order.slice(0,3).includes(t.status)&&
+  (['rider','admin'].includes(state.role)||state.role==='driver'&&t.driverId===state.profile?.id&&t.status!=='requested')){
+   controls.append(button('إلغاء المشوار','danger',()=>{if(confirm('تلغي المشوار التجريبي ده؟'))return act(t,'cancel');}));
+ }
  if(state.role==='rider'&&t.status==='completed'&&!t.rating){
   const select=make('select','field');select.setAttribute('aria-label','تقييم السائق');
   for(let i=5;i>=1;i--){const op=make('option','',i+' / 5');op.value=i;select.append(op);}
@@ -243,9 +259,44 @@ async function switchRole(role){
  state.role=role;state.profile=who;state.screen='home';state.quotes={};state.activeId=null;
  await refresh();render();
 }
+let poll;
+async function login(token){
+ if(state.busy)return;state.busy=true;
+ try{
+  state.token=token.trim();
+  const account=await request('/me');
+  if(account.role!==connected.role)throw Error('المفتاح ده لدور تاني. استخدم مفتاح '+roleName[connected.role]+'.');
+  state.profile=account;
+  await refresh();
+  sessionStorage.setItem('abk.pilot.session',state.token);
+  open('home');
+  clearInterval(poll);
+  poll=setInterval(async()=>{
+   if(document.visibilityState!=='visible'||state.busy||!state.profile)return;
+   try{
+    const before=JSON.stringify(state.rides);
+    await refresh();
+    if(before!==JSON.stringify(state.rides)&&!document.activeElement.matches('input,select')&&['home','track','history'].includes(state.screen))render();
+   }catch{}
+  },5000);
+ }catch(e){state.token='';state.profile=null;sessionStorage.removeItem('abk.pilot.session');throw e;}
+ finally{state.busy=false;}
+}
+function renderLogin(){
+ const field=make('input','field');field.type='password';field.autocomplete='off';field.placeholder='مفتاح حساب '+roleName[state.role];field.setAttribute('aria-label','مفتاح حساب التجربة');
+ const enter=async()=>{if(!field.value.trim()){toast('اكتب مفتاح حساب التجربة.');return;}await login(field.value);};
+ field.onkeydown=e=>{if(e.key==='Enter')enter().catch(err=>toast(err.message));};
+ sheet.append(heading('مشوار '+roleName[state.role],'تجربة خاصة · مغاغة'),box('stack',field,button('دخول','big accent',enter)),
+ make('p','footerNote','استخدم حساب '+roleName[state.role]+' التجريبي فقط. مفيش حجز أو دفع حقيقي.'));
+}
 function renderProfile(){
  sheet.append(heading('حسابي','مشوار · مغاغة'),box('row line',iconBox('user'),box('',make('strong','',state.profile?.name||'حساب التجربة'),make('small','muted',roleName[state.role]))),
   make('p','muted','بدّل الدور عشان تجرب نفس الرحلة على الجهاز ده.'));
+ if(connected){
+  sheet.append(button('تسجيل الخروج','light',()=>{state.token='';state.profile=null;state.rides=[];sessionStorage.removeItem('abk.pilot.session');clearInterval(poll);open('login');}),
+    make('p','muted','الحساب ده مخصص لـ '+roleName[state.role]+'. الواجهة والخريطة بتتحدّث من داخل التطبيق.'));
+  return;
+ }
  const list=box('roleList');
  for(const r of Object.keys(roleName))list.append(button(r===state.role?roleName[r]+' · الحساب الحالي':'التبديل إلى '+roleName[r],r===state.role?'big accent':'light',()=>switchRole(r)));
  sheet.append(make('p','muted','مشوار بيتحقق من تحديثات الخريطة والواجهة لما تفتحه ومعاك إنترنت.'));
@@ -254,9 +305,10 @@ function renderProfile(){
 function render(){
  shell.dataset.view=state.screen;
  sheet.replaceChildren();
- const screen=state.screen,views={home:renderHome,search:renderSearch,pick:renderPick,options:renderOptions,track:renderTrack,history:renderHistory,profile:renderProfile};
+ const screen=state.screen,views={login:renderLogin,home:renderHome,search:renderSearch,pick:renderPick,options:renderOptions,track:renderTrack,history:renderHistory,profile:renderProfile};
  views[screen]();
  nav.replaceChildren();
+ if(connected&&screen==='login')return drawMap();
  for(const [view,label,key] of [['home','الرئيسية','home'],['history','مشاويري','activity'],['profile','حسابي','user']]){
   const b=button('','',()=>open(view));b.append(box('ico',icon(key)),make('span','',label));
   if(view===screen||view==='home'&&['search','pick','options','track'].includes(screen))b.setAttribute('aria-current','page');
@@ -265,7 +317,11 @@ function render(){
  $('profile').textContent=state.role==='driver'?'س':state.role==='admin'?'إ':'ح';
  drawMap();
 }
-$('profile').onclick=()=>open('profile');
+$('profile').onclick=()=>{if(!connected||state.profile)open('profile');};
+if(connected)$('profile').setAttribute('aria-label','حساب '+roleName[state.role]);
 window.addEventListener('resize',drawMap);
 render();
-switchRole('rider').catch(e=>toast('مش قادر أفتح التجربة: '+e.message));
+if(connected){
+ const token=sessionStorage.getItem('abk.pilot.session');
+ if(token)login(token).catch(e=>toast(e.message));
+}else switchRole('rider').catch(e=>toast('مش قادر أفتح التجربة: '+e.message));

@@ -75,7 +75,7 @@ test('production-style routes use the authorized OSRM endpoint and price returne
 test('HTTP staging gates legacy endpoints, and serves only opted-in pilot',async()=>{
   const modulePath=require.resolve('../server');
   const child=spawn(process.execPath,['-e',`const s=require(${JSON.stringify(modulePath)});s.listen(0,'127.0.0.1',()=>console.log(s.address().port));`],
-    {env:{...process.env,ABK_PREVIEW:'0',ABK_PILOT:'1',ABK_PILOT_FIXTURE:'1',ABK_DB:':memory:',ABK_PILOT_DB:':memory:',ABK_PILOT_USERS:JSON.stringify(users)}});
+    {env:{...process.env,ABK_CONNECTED_DEMO:'0',ABK_PREVIEW:'0',ABK_PILOT:'1',ABK_PILOT_FIXTURE:'1',ABK_DB:':memory:',ABK_PILOT_DB:':memory:',ABK_PILOT_USERS:JSON.stringify(users)}});
   try{
     const port=Number((await once(child.stdout,'data'))[0].toString().trim());
     const get=(path,opts)=>fetch('http://127.0.0.1:'+port+path,opts);
